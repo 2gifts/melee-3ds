@@ -45,6 +45,7 @@ if [ -t 0 ] && [ "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" = "$(ps -o tpgid
     TTY=-it
 fi
 exec docker run --rm --init -e TINI_KILL_PROCESS_GROUP=1 $TTY \
+    -e MELEE_VARIANT="${MELEE_VARIANT:-main}" \
     -v "$VOLUME":/work \
     -v "$HERE":/src:ro \
     -v "$DISC":/input/game:ro \
