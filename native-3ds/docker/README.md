@@ -52,3 +52,24 @@ clears it, but for every project on your computer, so the script leaves it alone
 `tools/assets.py` reads `.ciso` files directly (see `tools/ciso.py`), so no
 conversion step is needed. Other formats (RVZ, WIA, NKit, GCZ) must still be
 converted to a plain ISO in Dolphin first.
+
+## Emulator tests (Slippi beta)
+
+`docker/emu-test.sh` runs the Azahar-based Slippi tests, including the
+two-console `online_pair_test.py`, without installing anything on the host:
+
+```sh
+MELEE_VARIANT=slippi MELEE_VOLUME=melee3ds-slippi-work docker/build.sh "<disc>" out   # once
+MELEE_VOLUME=melee3ds-slippi-work docker/emu-test.sh build-dev   # the development build the tests need
+docker/emu-test.sh pair --games 1 --end-frame 600
+docker/emu-test.sh net pc-pair
+```
+
+Results land in `native-3ds/build/emu-test/` (set `MELEE_TEST_OUT` to change it).
+It uses the `linuxserver/azahar` image (about 5 GB, amd64 only, so it is
+emulated on Apple Silicon) with Azahar headless: Qt `offscreen` and the software
+renderer, no desktop. `MELEE_GRAPHICS=opengl` selects the GL renderer instead.
+The PC tools (`slippi_fake_peer`, `slippi_client`) are compiled with the image's
+gcc into the container's `/tmp` on every run.
+`docker/emu-test.sh --clean` removes the image. The emulator profiles live in the
+container's `/tmp`, so nothing else is left behind.
