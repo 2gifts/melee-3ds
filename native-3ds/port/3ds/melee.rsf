@@ -116,6 +116,7 @@ AccessControlInfo:
    - soc:U
    - ac:u
    - ssl:C
+   - nwm::UDS
 SystemControlInfo:
   SaveDataSize: 0KB
   RemasterVersion: 0
