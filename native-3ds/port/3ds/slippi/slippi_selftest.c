@@ -55,7 +55,7 @@ int slippi_selftest_run(void)
     sp_log("selftest: starting (data dir %s)", sp_data_dir());
     if (slippi_init() != 0) { sp_log("selftest: FAIL init: %s", slippi_net_error()); return -1; }
     slippi_config cfg = g_slippi.cfg;
-    if (slippi_mm_is_real(cfg.mm_url) && !cfg.selftest_allow_real_mm) {
+    if (!g_slippi.local_mode && slippi_mm_is_real(cfg.mm_url) && !cfg.selftest_allow_real_mm) {
         sp_log("selftest: refusing to use the real matchmaking server %s; set mm_url to the fake server", cfg.mm_url);
         slippi_net_stop();
         return -1;
