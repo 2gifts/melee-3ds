@@ -1,7 +1,8 @@
-/* What tests/bottom_screen.c needs besides port/3ds/bottom_draw.c: the
- * controls and Slippi functions the pages call, as stand-ins. */
-#include "../port/3ds/controls.h"
-#include "../port/3ds/slippi/slippi_ui.h"
+/* What tests/bottom_screen.c needs besides port/3ds/bottom_draw.c: the controls, Slippi and group functions the pages
+ * call, as stand-ins. The group ones return fixed data a test sets (bottom_stub_* below), so the Available Games list,
+ * the strip and the waiting room can be drawn on the host. */
+#include "bottom_screen_stubs.h"
+#include <string.h>
 #include <stddef.h>
 
 /* controls.c, settings.c, bottom.c */
@@ -41,3 +42,24 @@ void slippi_ui_use_suggestion(void) { ++bottom_stub_suggestions; }
 
 /* pause_shot.c: no picture button */
 unsigned mp_native_shot_button(void) { return 0; }
+
+/* group_menu.c: what the test set */
+GroupView bottom_stub_view;
+GroupStrip bottom_stub_strip;
+int bottom_stub_strip_on, bottom_stub_home_note;
+const GroupView *group_view(void) { return &bottom_stub_view; }
+int group_strip(GroupStrip *out)
+{
+    if (!bottom_stub_strip_on) { memset(out, 0, sizeof(*out)); return 0; }
+    *out = bottom_stub_strip;
+    return 1;
+}
+int group_home_note(void) { return bottom_stub_home_note; }
+int group_dialog(void) { return 0; }
+void group_dialog_answer(int yes) { (void)yes; }
+void group_back(void) {}
+void group_host(void) {}
+void group_join_row(int row) { (void)row; }
+void group_note_touch(unsigned x, unsigned y) { (void)x; (void)y; }
+void group_pick_group(void) {}
+void group_pick_solo(void) {}
