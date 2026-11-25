@@ -854,6 +854,8 @@ void mp_bottom_draw(uint16_t* pixels,const MPBottomState* s,unsigned fps,unsigne
     }else menu_page(s);
     /* A refused HOME press (slippi_ui.c): drawn last, over any page. */
     if(slippi_ui_view()->home_note){rect(0,188,320,24,RGB(10,18,29));center(160,195,"HOME IS UNAVAILABLE DURING ONLINE PLAY",10,gold);}
+    /* A refused HOME press during wireless play (group_menu.c): drawn last, over any page. */
+    if(group_home_note()){rect(0,188,320,24,RGB(10,18,29));center(160,195,"HOME IS UNAVAILABLE DURING WIRELESS PLAY",10,gold);}
     footer(fps,show_fps,expanded,rate,guide);
 }
 /* ---- The game's name entry (port/engine/name_entry.c) ----
