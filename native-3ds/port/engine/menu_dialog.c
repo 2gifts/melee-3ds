@@ -11,9 +11,6 @@
  * Input: A picks the highlighted button, Left / Right move, B picks the last button (No, or OK). The dialog reads pad 0
  * itself; the scene under it must ignore its input while mp_dialog_up().
  *
- * To reconcile: the multiplayer branch has its own copy of this box (port/engine/group/group_dialog.c), without
- * same_squeeze(). When the two branches are merged or rebased, keep one file, with that fix, for both.
- *
  * Slippi's "Are you sure?" box is another model: the main menu's Erase Data warning (MnMaAll.usd). It is not used here
  * because its YES and NO are part of the button pictures (no OK), and character select does not load that archive. */
 #include <stdio.h>

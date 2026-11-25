@@ -7,6 +7,8 @@
 #ifndef GROUP_ENGINE_H
 #define GROUP_ENGINE_H
 
+#include <menu_dialog.h>   /* the lobby's and the VS menu's dialogs */
+
 struct GameModeState;
 struct StartMeleeData;
 
@@ -75,5 +77,14 @@ int mp_group_menu_pad(int port);
 /* The name tag patch (ifnametag.c): a remote player's tag is its text from the lobby, never a local save id. */
 int mp_group_tag_off(int slot);
 char* mp_group_tag_text(int slot);
+
+/* The top-screen Solo / Group submenu's art (menu_art_hook.c): filled into the menu's tables each time mnmain.c loads
+ * MnMaAll (its MenMainCursor_Top and MenMainPanel_Top material animations), and only when they are vanilla's.
+ * mp_group_menu_art_ok: 1 when this load has it (the Melee row then opens the top-screen submenu). */
+struct HSD_MatAnimJoint;
+void mp_group_menu_art(struct HSD_MatAnimJoint* labels, struct HSD_MatAnimJoint* tabs);
+int mp_group_menu_art_ok(void);
+
+void mp_group_dialog_test_frame(void);   /* tests: mp_test_dialog opens one of the game's dialogs */
 
 #endif
