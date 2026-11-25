@@ -8,5 +8,5 @@ slippi=ROOT/'port/3ds/slippi'
 subprocess.run([local_clang(),'-std=gnu11','-O1','-g','-Wall','-Wextra','-Wno-unused-parameter','-Wno-sign-compare',
     '-DHAS_SOCKLEN_T', # ENet's header, as its configure script finds it
     '-I'+str(ROOT/'tests/sound_sdk'),'-I'+str(slippi),'-I'+str(slippi/'enet/include'),
-    str(ROOT/'tests/slippi_lid_tests.c'),'-o',str(exe)],check=True)
+    str(ROOT/'tests/slippi_lid_tests.c'),str(ROOT/'port/3ds/name_text.c'),'-o',str(exe)],check=True)
 subprocess.run([str(exe)],check=True)
