@@ -23,6 +23,9 @@ if [ ! -f assets/GALE01/manifest.json ]; then
     [ -f "$iso" ] || { echo "Disc image not found: $iso"; exit 1; }
 fi
 
+# python.org's Python has no root certificates until told where macOS keeps them.
+export SSL_CERT_FILE=${SSL_CERT_FILE:-/etc/ssl/cert.pem}
+
 [ -x .toolchain/venv/bin/python ] || python3 -m venv .toolchain/venv
 py=.toolchain/venv/bin/python
 "$py" -m pip install --quiet --disable-pip-version-check pillow numpy
