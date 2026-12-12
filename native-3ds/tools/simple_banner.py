@@ -20,13 +20,13 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from assets import ROOT
+from build import BANNERTOOL
 from banner_assets import Archive, announcer_clips, texture
 from home_banner_audio import menu_music
 from launcher_icon import COLOURS, disc_icon
 
 RATE = 32000
 SECONDS = 2.95
-BANNERTOOL = ROOT/'.toolchain/home-menu/bannertool/windows-x86_64/bannertool.exe'
 
 
 def logo_images():

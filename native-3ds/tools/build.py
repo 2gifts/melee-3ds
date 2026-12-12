@@ -84,8 +84,14 @@ def prepare():
         ROOT / "build/generated", UPSTREAM / "extern/dolphin/include")]
 
 
+EXE = ".exe" if os.name == "nt" else ""
+_HOME = ROOT / ".toolchain/home-menu"
+BANNERTOOL = _HOME / ("bannertool/windows-x86_64/bannertool.exe" if EXE else "bannertool/bannertool")
+MAKEROM = _HOME / ("makerom/makerom" + EXE)
+
+
 def local_clang():
-    found = sorted((ROOT / ".toolchain").glob("llvm-mingw-*/bin/clang.exe"))
+    found = sorted((ROOT / ".toolchain").glob("llvm-mingw-*/bin/clang" + EXE))
     return str(found[-1]) if found else shutil.which("clang") or shutil.which("cc")
 
 
