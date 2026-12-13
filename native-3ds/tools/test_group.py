@@ -7,6 +7,7 @@ Each test is one C file in tests/ built with the sources it tests, with the syst
 
   group_css      the character select's rules (port/engine/group/css_rules.c)
   group_sss      the stage select's (sss_rules.c)
+  group_match    the match: the pause legends follow the pause's owner (match_rules.c)
   group_results  the results screen's and after it: presses, stars, auto handicap, names (results_rules.c)
   group_menu     Melee -> Solo / Group, the session's pages, leaving, a lost session, HOME and sleep, toasts
                  (port/3ds/group/group_menu.c over a fake session), and the menus around the lobby (menu_rules.c)
@@ -35,6 +36,7 @@ FLAGS = ['-std=gnu11', '-O1', '-g', '-Wall', '-Wextra', '-Werror', '-Wno-unused-
 TESTS = {
     'group_css': [ROOT / 'tests/group_css_tests.c', ENGINE / 'css_rules.c'],
     'group_sss': [ROOT / 'tests/group_sss_tests.c', ENGINE / 'sss_rules.c'],
+    'group_match': [ROOT / 'tests/group_match_tests.c', ENGINE / 'match_rules.c'],
     'group_results': [ROOT / 'tests/group_results_tests.c', ENGINE / 'results_rules.c'],
     'group_menu': [ROOT / 'tests/group_menu_tests.c', GROUP / 'group_menu.c', ENGINE / 'menu_rules.c'],
     'group_lobby': [ROOT / 'tests/group_lobby_tests.c', GROUP / 'group_lobby.c'],

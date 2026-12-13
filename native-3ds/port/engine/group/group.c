@@ -616,6 +616,11 @@ void mp_group_release_pause(unsigned mask, int frame, int normal, void* pads)
     logged_frame = frame;
 }
 
+int mp_group_pause_legend(int pauser)
+{
+    return gr_pause_legend_shown(mp_group_mode(), mp_platform_slippi_net_local_index(), pauser);
+}
+
 /* The console's name over that port's damage display, as the game's text bytes (a UTF-8 name would be misread: kana
  * and accented letters go through the shared converter, port/3ds/name_text.c). */
 int mp_group_hud_name(int port, char* name, int size)
