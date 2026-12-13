@@ -11,10 +11,11 @@ volatile unsigned mp_performance_skip_reflection=1;
  * shadow setup. Lighting and the visible fighters still render normally. */
 volatile unsigned mp_performance_no_shadows=1;
 /* Fighters use their low-poly models only while a match runs. In the
- * Start pause nothing moves, so the full models cost no gameplay frames.
- * The Training menu keeps low poly: the simulation goes on behind it. On
- * the results screen the winners (a whole team in team battles) pose in
- * full models while the others clap in low poly. */
+ * Start pause nothing moves, so the full models cost no gameplay frames;
+ * likewise while Camera Mode takes and saves a picture, so the picture
+ * shows them. The Training menu keeps low poly: the simulation goes on
+ * behind it. On the results screen the winners (a whole team in team
+ * battles) pose in full models while the others clap in low poly. */
 int mp_performance_fighter_low_poly(int slot){
     extern unsigned mp_bottom_scene; /* the scene's GameSceneKind */
     if(!mp_performance_low_poly)return 0;
@@ -28,5 +29,5 @@ int mp_performance_fighter_low_poly(int slot){
         }
         return 1;
     }
-    return !gm_GetDbPauseFlag(1);
+    return !gm_GetDbPauseFlag(1)&&!gm_GetDbPauseFlag(3);
 }
