@@ -53,6 +53,36 @@ FIXES = {
          '}\n'
          'void lbCardNew_AllocWorkArea(void)\n{\n', 1),
     ],
+    # The memory card copy's icons are loaded once, into memory of the
+    # port's own, not into Melee's heap (again in every match).
+    'melee/lb/lbsnap.c': [
+        ('void lbSnap_8001E27C(void)\n{\n',
+         '#include <melee/lb/lbfile.h>\n'
+         'int mp_snap_setup(void* snap, struct Unk80433380_48* slot)\n{\n'
+         '    extern void* mp_platform_alloc(unsigned size);\n'
+         '    static HSD_Archive* archive;\n'
+         '    static LbMcSnapMemSnapIconData* icons;\n'
+         '    if (archive == NULL) {\n'
+         '        size_t length;\n'
+         '        void* data = mp_platform_alloc(OSRoundUp32B(lbFileGetSize("LbMcSnap.")));\n'
+         '        HSD_Archive* loaded = mp_platform_alloc(sizeof(HSD_Archive));\n'
+         '        if (data == NULL || loaded == NULL) {\n'
+         '            return 0;\n'
+         '        }\n'
+         '        lbFile_8001668C("LbMcSnap.", data, &length);\n'
+         '        lbArchive_InitializeDAT(loaded, data, length);\n'
+         '        lbArchive_LoadSections(loaded, (void**) &icons, "MemSnapIconData", 0);\n'
+         '        archive = loaded;\n'
+         '    }\n'
+         '    _p(snap) = snap;\n'
+         '    _p(slot) = slot;\n'
+         '    _p(slot)->card_result = 8;\n'
+         '    _p(slot)[1].card_result = 8;\n'
+         '    _p(icon_data) = icons;\n'
+         '    return 1;\n'
+         '}\n'
+         'void lbSnap_8001E27C(void)\n{\n', 1),
+    ],
     # Camera Mode's photo is held while 3D comes on, for its 3D copy.
     'melee/cm/cmsnap.c': [
         ('    case CmSnapStatus_Unk1:\n',

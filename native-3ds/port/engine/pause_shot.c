@@ -34,6 +34,7 @@ void mp_gx_shot_mark(void);
 HSD_JObj* mp_pause_z_joint(void);      /* gmpause.c */
 HSD_JObj* mp_pause_legend_joint(void); /* gmpause.c */
 void mp_card_swap_work_area(void** work, void** lib); /* lbcardnew.c */
+int mp_snap_setup(void* snap, Unk80433380_48* slot); /* lbsnap.c */
 
 static MPShot shot;
 static s32 overlay_pauser;
@@ -140,7 +141,7 @@ static unsigned card_state, card_ticks;
 static void *snap_buffer, *card_work, *card_lib;
 static Unk80433380_48* snap_slots;
 static unsigned card_swapped; /* the card code is using our work areas */
-static unsigned snap_setup; /* lbSnap_8001E218 done for this match */
+static unsigned snap_setup; /* mp_snap_setup done for this match */
 
 static void card_log(const char* text) { mp_platform_log(text); }
 static void card_done(void)
@@ -177,9 +178,11 @@ static void card_start(void)
      * scene's heap in the menus and Camera Mode). */
     mp_card_swap_work_area(&card_work, &card_lib);
     card_swapped = 1;
-    if (!snap_setup) {
-        lbSnap_8001E218(snap_buffer, snap_slots);
-        snap_setup = 1;
+    if (!snap_setup && !(snap_setup = mp_snap_setup(snap_buffer, snap_slots))) {
+        card_log("Pause picture: no memory for the memory card icons\n");
+        mp_platform_shot_card_release();
+        card_done();
+        return;
     }
     int built = lbSnap_8001DC0C(image);
     mp_platform_shot_card_release();
