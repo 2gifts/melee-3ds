@@ -52,3 +52,17 @@ unsigned mp_native_jpeg_rgb565(const void*data,unsigned size,unsigned dims,void*
     }
     free(rgb);free(jpeg);tjDestroy(tj);return ok;
 }
+/* A picture as a baseline JPEG (pause pictures, pause_shot.c): rgb is
+ * top-down RGB rows. The JPEG is malloc'd; 0 if it cannot be encoded. */
+int mp_native_jpeg_encode_rgb(const unsigned char*rgb,unsigned width,unsigned height,unsigned char**jpeg,unsigned long*size){
+    *jpeg=NULL;*size=0;
+    tjhandle tj=tjInitCompress();if(!tj)return 0;
+    unsigned char*out=NULL;unsigned long n=0;
+    int ok=!tjCompress2(tj,rgb,(int)width,0,(int)height,TJPF_RGB,&out,&n,TJSAMP_422,92,0);
+    tjDestroy(tj);
+    if(!ok){if(out)tjFree(out);return 0;}
+    /* tjFree is free() in this build; copy anyway so callers own plain malloc memory. */
+    unsigned char*copy=malloc(n);if(copy)memcpy(copy,out,n);
+    tjFree(out);if(!copy)return 0;
+    *jpeg=copy;*size=n;return 1;
+}
