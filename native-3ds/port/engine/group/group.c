@@ -616,9 +616,17 @@ void mp_group_release_pause(unsigned mask, int frame, int normal, void* pads)
     logged_frame = frame;
 }
 
+/* A group match runs on Slippi's online match (online.c): this console's port is the match's own local port. The
+ * lobby's door (mp_platform_slippi_net_local_index) need not be the port played, and the match is not in the lobby's
+ * game mode (mp_group_mode). */
+int mp_group_in_match(void)
+{
+    return mp_slippi_online_active() && mp_platform_group_players() > 0;
+}
+
 int mp_group_pause_legend(int pauser)
 {
-    return gr_pause_legend_shown(mp_group_mode(), mp_platform_slippi_net_local_index(), pauser);
+    return gr_pause_legend_shown(mp_group_in_match(), mp_slippi_online_local_index(), pauser);
 }
 
 /* The console's name over that port's damage display, as the game's text bytes (a UTF-8 name would be misread: kana
