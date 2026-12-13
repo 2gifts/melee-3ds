@@ -2,8 +2,8 @@
  *
  * The scenes' own code (the C that the tools/group_edits scripts splice into the decomp's mncharsel.c, mnstagesel.c and
  * gmresultplayer.c, and port/engine/group/group.c) copies the scene's state into the plain values and structures below,
- * calls one of these and applies the answer. The rules live in port/engine/group/css_rules.c, sss_rules.c and
- * results_rules.c. They read nothing else and change nothing outside what they are given, so the same files build into
+ * calls one of these and applies the answer. The rules live in port/engine/group/css_rules.c, sss_rules.c,
+ * match_rules.c and results_rules.c. They read nothing else and change nothing outside what they are given, so the same files build into
  * the engine and into the host tests (tests/group_*_tests.c, tools/test_group.py). No decomp header is included here:
  * the scene's constants that a rule needs are copied below, and the glue checks them against the decomp's own. */
 #ifndef GROUP_RULES_H
@@ -229,6 +229,13 @@ int gr_choose_step(int poll, int listing);
 /* Entering "Choose a game." from the lobby: the Group list is opened again unless it is up already or the menu reopens
  * it by itself (after a lost session). */
 int gr_choose_opens_list(int listing, int reopened);
+
+/* ================= the match (match_rules.c) ================= */
+
+/* The pause screen's L+R+A+Start and Z legends: only the pausing port reads those buttons (gmvs.c), so in a group a
+ * console shows them only while its own port holds the pause. Asked each time the legend is drawn, so a pause taken
+ * later by someone else (the dropped pauser's pause ends, another port pauses) is asked about afresh. */
+int gr_pause_legend_shown(int group, int me, int pauser);
 
 /* ================= the results screen (results_rules.c) ================= */
 

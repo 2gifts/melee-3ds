@@ -40,6 +40,9 @@ int mp_group_frame_mask(unsigned mask, int frame, int normal, int local_index, c
  * in the mask), its port presses Start on every other frame until the pause ends. Nobody else can unpause, so the rest
  * would be stuck on the pause screen. Every console does this on the same frames. */
 void mp_group_release_pause(unsigned mask, int frame, int normal, void* pads);
+/* The pause screen (tools/group_edits/group_match.py, gmpause.c): 1 when its L+R+A+Start and Z legends show for a pause
+ * held by `pauser` (in a group, only on the console that plays that port: nobody else's buttons count). */
+int mp_group_pause_legend(int pauser);
 /* online_hud.c: greys the name over port n's damage (its console dropped mid-match). */
 void mp_slippi_hud_name_dropped(int port);
 /* online_hud.c: the name over port n's damage: 1 and `name` filled for a group's console, 0 for none (a CPU's port
