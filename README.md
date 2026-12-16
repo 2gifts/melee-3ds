@@ -4,6 +4,10 @@ Super Smash Bros. Melee, running natively on a homebrewed **New Nintendo 3DS**. 
 
 Play Versus against CPUs, practice in Training, and explore Melee on a different kind of handheld. The port aims to preserve the original mechanics while adapting the presentation to the 3DS. **Development is complete for now at a playable community milestone. Performance varies, and this is not a locked-60-FPS or fully compatible replacement for the GameCube game.**
 
+> [!NOTE]
+> _We're looking for hardware testers!_  
+> Have a New 3DS or 2DS? Join the [**Melee for New Nintendo 3DS Discord**](https://discord.gg/MDQGJMNtE4) to get help, or help us improve the project!
+
 > **New: Slippi Direct beta (pre-release).** Play your New 3DS online, 1v1, against a friend on Slippi (PC) with connect codes. It installs next to the regular game.
 > **[Download the beta](https://github.com/2gifts/melee-3ds/releases/tag/slippi-beta-v0.1.0)** · **[Read the beta guide first](native-3ds/docs/slippi/SLIPPI_BETA.md)**
 
