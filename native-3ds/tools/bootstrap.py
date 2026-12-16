@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+import tarfile
 import zipfile
 
 from fetch import fetch, fetch_to
@@ -57,6 +59,7 @@ def download(url, dest, sha256, headers=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--portable-windows",action="store_true")
+    ap.add_argument("--portable-mac",action="store_true",help="Same pinned toolchain on macOS")
     args = ap.parse_args()
     lock = json.loads((ROOT/"upstream.lock.json").read_text())
     checkout(lock["repository"],lock["commit"],ROOT/"upstream/melee")
@@ -64,23 +67,38 @@ def main():
     # (tools/async_renderqueue.py checks the source's hash).
     tools = json.loads((ROOT/"toolchain.lock.json").read_text())
     checkout(tools["citro3d_repository"],tools["citro3d_commit"],ROOT/"references/citro3d")
-    if not args.portable_windows:
+    if not (args.portable_windows or args.portable_mac):
         print("Pinned Melee source ready. Use devkitPro 3ds-dev to build.")
         return
-    if os.name != "nt":
-        ap.error("Use an installed devkitPro toolchain on Linux/macOS")
+    mac = args.portable_mac
+    if mac and sys.platform != "darwin":
+        ap.error("--portable-mac only works on macOS")
+    if not mac and os.name != "nt":
+        ap.error("Use --portable-mac on macOS, or an installed devkitPro toolchain on Linux")
     lock = json.loads((ROOT/"toolchain.lock.json").read_text())
     local = ROOT/".toolchain"
-    archive = local/"downloads/llvm-mingw.zip"
-    download(lock["llvm_url"],archive,lock["llvm_sha256"])
-    compiler = local/lock["llvm_directory"]/"bin/clang.exe"
-    if not compiler.exists():
-        with zipfile.ZipFile(archive) as z:
-            for item in z.infolist():
-                dest = (local/item.filename).resolve()
-                if not dest.is_relative_to(local.resolve()):
-                    raise RuntimeError("Zip path escapes toolchain directory")
-            z.extractall(local)
+    if mac:
+        compiler = local/lock["mac_llvm_directory"]/"bin/clang"
+        if not compiler.exists():
+            archive = local/"downloads/llvm-mingw.tar.xz"
+            download(lock["mac_llvm_url"],archive,lock["mac_llvm_sha256"])
+            with tarfile.open(archive) as t:
+                t.extractall(local,filter="data")
+            archive.unlink()
+    else:
+        archive = local/"downloads/llvm-mingw.zip"
+        download(lock["llvm_url"],archive,lock["llvm_sha256"])
+        compiler = local/lock["llvm_directory"]/"bin/clang.exe"
+        if not compiler.exists():
+            with zipfile.ZipFile(archive) as z:
+                for item in z.infolist():
+                    dest = (local/item.filename).resolve()
+                    if not dest.is_relative_to(local.resolve()):
+                        raise RuntimeError("Zip path escapes toolchain directory")
+                z.extractall(local)
+    # The host tools: llvm-mingw's clang targets Windows, so macOS uses Apple's.
+    exe = "" if mac else ".exe"
+    host = ["/usr/bin/clang++","-O2"] if mac else [compiler.with_name("clang++.exe"),"-O2","-static"]
     layer = local/"downloads/devkitarm-layer.tar.gz"
     if not layer.exists():
         request = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:devkitpro/devkitarm:pull"
@@ -91,14 +109,13 @@ def main():
     source = ROOT/"references/3dstools"
     checkout(lock["3dstools_repository"],lock["3dstools_commit"],source)
     (local/"bin").mkdir(exist_ok=True)
-    run(compiler.with_name("clang++.exe"),"-O2","-static",
-        source/"src/3dsxtool.cpp",source/"src/romfs.cpp","-o",local/"bin/3dsxtool.exe")
+    run(*host,source/"src/3dsxtool.cpp",source/"src/romfs.cpp","-o",local/("bin/3dsxtool"+exe))
     shader_source = ROOT/"references/picasso"
     checkout(lock["picasso_repository"],lock["picasso_commit"],shader_source)
-    run(compiler.with_name("clang++.exe"),"-O2","-static",
+    run(*host,
         '-DPACKAGE_STRING="picasso '+lock["picasso_commit"][:8]+'"',
         shader_source/"source/picasso_assembler.cpp",
-        shader_source/"source/picasso_frontend.cpp","-o",local/"bin/picasso.exe")
+        shader_source/"source/picasso_frontend.cpp","-o",local/("bin/picasso"+exe))
     print("Portable toolchain ready. Extract your GALE01 v1.02 assets and fonts, then run python tools/build_game.py --release")
 
 

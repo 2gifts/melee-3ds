@@ -3,6 +3,9 @@ import argparse
 import hashlib
 import io
 import json
+import platform
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -35,6 +38,38 @@ WHEELS = [
     ('https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/'
      'packaging-25.0-py3-none-any.whl', '29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484'),
 ]
+
+
+MAC_MAKEROM = {
+    'arm64': ('macos_arm64', 'ea222647bf362d1aa0d8b7570dc65e7968ce6b3d7b103e9cc815a99698d930e0'),
+    'x86_64': ('macos_x86_64', 'a52563e5549cd2dd84e9b8d1cb0d1fdf15ea9bd0f6241e2e178fe4e4bf3a9277'),
+}
+# bannertool ships no Apple Silicon binary, so macOS compiles the same release.
+BANNERTOOL_SOURCE = ('https://github.com/Epicpkmn11/bannertool.git', 'e21f280f0336b6e9dfa5a8a76684c9cea2bd0d3b')  # v1.2.2
+
+
+def acquire_mac():
+    from bootstrap import checkout
+    arch, digest = MAC_MAKEROM[platform.machine()]
+    acquire('makerom', 'https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/'
+            f'makerom-v0.19.0-{arch}.zip', digest, False)
+    (BASE/'makerom/makerom').chmod(0o755)
+    out = BASE/'bannertool/bannertool'
+    if out.exists():
+        return
+    source = ROOT/'references/bannertool'
+    checkout(*BANNERTOOL_SOURCE, source)
+    src = source/'source'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    objects = []
+    for name in ('stb_image', 'stb_vorbis'):
+        objects.append(out.parent/(name+'.o'))
+        subprocess.run(['/usr/bin/clang', '-O2', '-w', '-c', src/'pc'/(name+'.c'), '-o', objects[-1]], check=True)
+    subprocess.run(['/usr/bin/clang++', '-O2', '-std=gnu++17', '-w',
+                    '-DVERSION_MAJOR=1', '-DVERSION_MINOR=2', '-DVERSION_MICRO=2',
+                    *[src/f for f in ('main.cpp', 'cmd.cpp', 'pc/wav.cpp', '3ds/cbmd.cpp', '3ds/lz11.cpp', '3ds/cwav.cpp')],
+                    *objects, '-o', out], check=True)
+    print('Built bannertool from pinned source')
 
 
 def fetch(url, digest, archive):
@@ -100,6 +135,10 @@ def main():
     # source archive is also not guaranteed to keep the pinned checksum, so
     # the easy builder fetches them separately and falls back to 2D.
     tools = [t for t in TOOLS if (t[0] == 'pycgfx') == args.diorama_only or not (args.cia_only or args.diorama_only)]
+    if sys.platform == 'darwin':
+        if not args.diorama_only:
+            acquire_mac()
+        tools = [t for t in tools if t[0] == 'pycgfx']
     for tool in tools:
         acquire(*tool)
     if not args.skip_python and not args.cia_only:
