@@ -127,6 +127,7 @@ def main():
             with shader_c.open('a') as source:
                 source.write(f'const unsigned char mp_light_reference_{name}[] __attribute__((aligned(4)))={{'+','.join(str(b) for b in data)+f'}};\nconst unsigned mp_light_reference_{name}_size={len(data)};\n')
     extra=[]
+    extra.append(ROOT/'port/3ds/pause_shot.c') # pause pictures
     if args.feasibility_console:includes+=['-DMP_FEASIBILITY_AUTO']
     if args.render_worker:
         includes+=['-DMP_RENDER_WORKER']

@@ -36,6 +36,14 @@ static void rect(int x,int y,int w,int h,uint16_t color){
     int endx=x+w,endy=y+h;if(x<0)x=0;if(y<0)y=0;if(endx>320)endx=320;if(endy>240)endy=240;
     for(int xx=x;xx<endx;++xx){uint16_t* p=canvas+xx*240+240-endy;for(int yy=y;yy<endy;++yy)*p++=color;}
 }
+/* A filled rectangle with corners of radius r, edges smoothed (4x4 samples a pixel). */
+static void rounded(int x,int y,int w,int h,int r,uint16_t color){
+    for(int py=y;py<y+h;++py)for(int px=x;px<x+w;++px){unsigned in=0;
+        for(int sy=0;sy<4;++sy)for(int sx=0;sx<4;++sx){
+            int qx=(px-x)*8+sx*2+1,qy=(py-y)*8+sy*2+1,cx=qx<r*8?r*8:qx>(w-r)*8?(w-r)*8:qx,cy=qy<r*8?r*8:qy>(h-r)*8?(h-r)*8:qy;
+            in+=(qx-cx)*(qx-cx)+(qy-cy)*(qy-cy)<=r*r*64;}
+        if(in)pixel(px,py,color,in*2);}
+}
 static void slash(int x,int y,int w,int h,uint16_t color){for(int yy=0;yy<h;++yy)rect(x+yy/3,y+yy,w,1,color);}
 static unsigned glyph_index(unsigned ch){
     if(ch>='0'&&ch<='9')return ch-'0';
@@ -197,6 +205,14 @@ static void footer(unsigned fps,unsigned show_fps,unsigned expanded,unsigned rat
     extern volatile unsigned mp_native_camera_mode,mp_native_camera_control;
     if(mp_native_camera_mode)center(280,220,mp_native_camera_control?"CAMERA ON":"CAMERA",13,mp_native_camera_control?gold:ink);
     else center(280,220,guide?"CLOSE":"CONTROLS",13,guide?gold:ink);
+    extern unsigned mp_native_shot_button(void);unsigned shoot=guide?0:mp_native_shot_button();
+    if(shoot){uint16_t c=shoot==1?gold:muted,bg=RGB(10,16,25);rect(222,2,96,26,c);rect(224,4,92,22,bg);
+        /* A camera: rounded body and viewfinder bump, a ring lens, a flash. As
+         * far in from the left as SHOOT ends from the right (316). */
+        int x=224+316-(285-width("SHOOT",13)/2+width("SHOOT",13));
+        rounded(x+6,7,10,6,2,c);rounded(x,10,24,14,3,c);rounded(x+7,12,10,10,5,bg);rounded(x+9,14,6,6,3,c);
+        rounded(x+10,15,4,4,2,bg);rounded(x+19,12,2,2,1,bg);
+        center(285,9,shoot==1?"SHOOT":"SAVING",13,c);}
 }
 unsigned mp_bottom_hit(unsigned x,unsigned y){if(x>=320||y<215||y>=240)return 0;return x<80?MP_BOTTOM_FPS:x<160?MP_BOTTOM_RATE:x<240?MP_BOTTOM_VIEW:MP_BOTTOM_GUIDE;}
 static void card(int x,int y,int w,int h,const MPBottomPlayer* p,unsigned slot,int battle,int stock,int stamina){
