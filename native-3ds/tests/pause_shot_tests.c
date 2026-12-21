@@ -196,6 +196,162 @@ static void mpo_tests(void)
     puts("MPO: MPF index and attributes, entry sizes and offsets, JPEG data intact; DCF numbering");
 }
 
+/* ---- Exif ---- */
+/* The entry for tag in the IFD at TIFF offset at: its type, count and value
+ * (the TIFF offset of its data when that is over four bytes). */
+static const uint8_t* exif_find(const uint8_t* tiff, uint32_t at, unsigned tag, unsigned type, uint32_t count)
+{
+    unsigned n = be16(tiff + at);
+    for (unsigned i = 0; i < n; ++i) {
+        const uint8_t* e = tiff + at + 2 + i * 12;
+        if (i) assert(be16(e) > be16(e - 12)); /* in tag order */
+        if (be16(e) == tag) {
+            assert(be16(e + 2) == type && be32(e + 4) == count);
+            return e + 8;
+        }
+    }
+    assert(!"tag missing");
+    return NULL;
+}
+static void exif_text(const uint8_t* tiff, uint32_t at, unsigned tag, const char* text)
+{
+    uint32_t n = (uint32_t) strlen(text) + 1;
+    const uint8_t* v = exif_find(tiff, at, tag, 2, n);
+    assert(!memcmp(n > 4 ? tiff + be32(v) : v, text, n));
+}
+static void exif_rational(const uint8_t* tiff, uint32_t at, unsigned tag)
+{
+    const uint8_t* v = tiff + be32(exif_find(tiff, at, tag, 5, 1));
+    assert(be32(v) == 72 && be32(v + 4) == 1);
+}
+/* The checks of one eye's Exif segment; returns the thumbnail. */
+static const uint8_t* check_exif(const uint8_t* app1, unsigned width, const char* date, size_t thumb_size)
+{
+    assert(be16(app1) == 0xffe1 && be16(app1 + 2) == MP_EXIF_SEGMENT_BYTES(thumb_size) - 2);
+    assert(!memcmp(app1 + 4, "Exif\0\0", 6));
+    const uint8_t* tiff = app1 + 10;
+    assert(!memcmp(tiff, "MM\0*", 4) && be32(tiff + 4) == 8);
+    assert(be16(tiff + 8) == 9);
+    exif_text(tiff, 8, 0x010f, "Nintendo");
+    exif_text(tiff, 8, 0x0110, "Nintendo 3DS");
+    exif_rational(tiff, 8, 0x011a);
+    exif_rational(tiff, 8, 0x011b);
+    assert(be16(exif_find(tiff, 8, 0x0128, 3, 1)) == 2);
+    exif_text(tiff, 8, 0x0131, "f4d45");
+    exif_text(tiff, 8, 0x0132, date);
+    assert(be16(exif_find(tiff, 8, 0x0213, 3, 1)) == 2);
+    uint32_t sub = be32(exif_find(tiff, 8, 0x8769, 4, 1)), ifd1 = be32(tiff + 8 + 2 + 9 * 12);
+    assert(sub == 188); /* where the 3DS's own screenshots have it */
+    assert(be16(tiff + sub) == 9);
+    assert(!memcmp(exif_find(tiff, sub, 0x9000, 7, 4), "0220", 4));
+    exif_text(tiff, sub, 0x9003, date);
+    exif_text(tiff, sub, 0x9004, date);
+    assert(!memcmp(exif_find(tiff, sub, 0x9101, 7, 4), "\x01\x02\x03\x00", 4));
+    assert(!memcmp(exif_find(tiff, sub, 0xa000, 7, 4), "0100", 4));
+    assert(be16(exif_find(tiff, sub, 0xa001, 3, 1)) == 1);
+    assert(be32(exif_find(tiff, sub, 0xa002, 4, 1)) == width && be32(exif_find(tiff, sub, 0xa003, 4, 1)) == 240);
+    uint32_t interop = be32(exif_find(tiff, sub, 0xa005, 4, 1));
+    assert(be32(tiff + sub + 2 + 9 * 12) == 0);
+    assert(be16(tiff + interop) == 3);
+    exif_text(tiff, interop, 0x0001, "R98");
+    assert(!memcmp(exif_find(tiff, interop, 0x0002, 7, 4), "0100", 4));
+    exif_text(tiff, interop, 0x1000, "JPEG Exif Ver 2.2");
+    assert(be32(tiff + interop + 2 + 3 * 12) == 0);
+    /* IFD1: the thumbnail, the last thing in the segment. */
+    assert(be16(tiff + ifd1) == 6 && be16(exif_find(tiff, ifd1, 0x0103, 3, 1)) == 6);
+    exif_rational(tiff, ifd1, 0x011a);
+    exif_rational(tiff, ifd1, 0x011b);
+    assert(be16(exif_find(tiff, ifd1, 0x0128, 3, 1)) == 2);
+    uint32_t thumb = be32(exif_find(tiff, ifd1, 0x0201, 4, 1));
+    assert(be32(exif_find(tiff, ifd1, 0x0202, 4, 1)) == thumb_size);
+    assert(be32(tiff + ifd1 + 2 + 6 * 12) == 0);
+    assert(thumb == MP_EXIF_FIXED_BYTES && 10 + thumb + thumb_size == MP_EXIF_SEGMENT_BYTES(thumb_size));
+    return tiff + thumb;
+}
+static void exif_tests(void)
+{
+    const char* date = "2026:12:21 14:38:21";
+    uint8_t thumb[300];
+    size_t thumb_size = fake_jpeg(thumb, 7);
+    static uint8_t app1[MP_EXIF_SEGMENT_BYTES(300)];
+    memset(app1, 0xcc, sizeof(app1)); /* padding must come out zero */
+    size_t app1_size = mp_exif_segment(400, 240, date, "f4d45", thumb, thumb_size, app1);
+    assert(app1_size == MP_EXIF_SEGMENT_BYTES(thumb_size));
+    assert(!memcmp(check_exif(app1, 400, date, thumb_size), thumb, thumb_size));
+    assert(app1[10 + 122 + 9] == 0); /* after "Nintendo" */
+    for (size_t i = 0; i < app1_size; ++i) assert(app1[i] != 0xcc || i >= 10 + MP_EXIF_FIXED_BYTES);
+    /* Bad input: no segment. */
+    assert(!mp_exif_segment(400, 240, "2026:12:21", "f4d45", thumb, thumb_size, app1));
+    assert(!mp_exif_segment(400, 240, date, "f4d4", thumb, thumb_size, app1));
+    assert(!mp_exif_segment(400, 240, date, "f4d45", thumb, MP_EXIF_THUMB_MAX + 1, app1));
+    assert(MP_EXIF_SEGMENT_BYTES(MP_EXIF_THUMB_MAX) - 2 == 0xffff);
+
+    /* The eye: Exif in place of JFIF, the rest unchanged. */
+    uint8_t left[256], right[256], eyes[2][1024];
+    size_t left_size = fake_jpeg(left, 3), right_size = fake_jpeg(right, 9);
+    size_t eye_size[2];
+    eye_size[0] = mp_exif_jpeg(left, left_size, app1, app1_size, NULL);
+    assert(eye_size[0] == left_size - 18 + app1_size);
+    assert(mp_exif_jpeg(left, left_size, app1, app1_size, eyes[0]) == eye_size[0]);
+    assert(eyes[0][0] == 0xff && eyes[0][1] == 0xd8 && !memcmp(eyes[0] + 2, app1, app1_size));
+    assert(!memcmp(eyes[0] + 2 + app1_size, left + 20, left_size - 20));
+    eye_size[1] = mp_exif_jpeg(right, right_size, app1, app1_size, eyes[1]);
+    uint8_t plain[] = {0xff, 0xd8, 0xff, 0xdb, 0, 2, 0xff, 0xd9}; /* no JFIF: Exif goes in after SOI */
+    uint8_t with[sizeof(plain) + sizeof(app1)];
+    assert(mp_exif_jpeg(plain, sizeof(plain), app1, app1_size, with) == sizeof(plain) + app1_size);
+    assert(!memcmp(with + 2, app1, app1_size) && !memcmp(with + 2 + app1_size, plain + 2, sizeof(plain) - 2));
+    uint8_t bad[8] = {0};
+    assert(!mp_exif_jpeg(bad, sizeof(bad), app1, app1_size, NULL));
+
+    /* The MPO of those eyes: MPF after each Exif, sizes and offsets with it. */
+    size_t size = mp_mpo_build(eyes[0], eye_size[0], eyes[1], eye_size[1], NULL);
+    uint8_t* out = malloc(size);
+    assert(mp_mpo_build(eyes[0], eye_size[0], eyes[1], eye_size[1], out) == size);
+    check_exif(out + 2, 400, date, thumb_size);
+    const uint8_t* app = find_app2(out);
+    assert(app == out + 2 + app1_size);
+    const uint8_t* tiff = app + 8;
+    const uint8_t* entries = tiff + be32(tiff + 8 + 34);
+    size_t first = be32(entries + 4), second = be32(entries + 20);
+    assert(first == eye_size[0] + MP_MPO_FIRST_APP2 && second == eye_size[1] + MP_MPO_SECOND_APP2);
+    assert(first + second == size && tiff + be32(entries + 24) == out + first);
+    check_exif(out + first + 2, 400, date, thumb_size);
+    assert(find_app2(out + first) == out + first + 2 + app1_size);
+    assert(out[size - 2] == 0xff && out[size - 1] == 0xd9);
+    free(out);
+
+    /* Thumbnails: 112x64 WIDE, 160x120 4:3; each pixel the average it covers. */
+    unsigned tw, th;
+    mp_exif_thumb_size(400, 240, &tw, &th);
+    assert(tw == 112 && th == 64);
+    mp_exif_thumb_size(320, 240, &tw, &th);
+    assert(tw == 160 && th == 120);
+    static uint8_t rgb[400 * 240 * 3], small[160 * 120 * 3];
+    for (unsigned y = 0; y < 240; ++y)
+        for (unsigned x = 0; x < 400; ++x) {
+            uint8_t* q = rgb + (y * 400 + x) * 3;
+            q[0] = x < 200 ? 0 : 200; q[1] = (uint8_t) y; q[2] = (x + y) & 1 ? 100 : 0;
+        }
+    mp_exif_thumb(rgb, 400, 240, 112, 64, small);
+    for (unsigned ty = 0; ty < 64; ++ty)
+        for (unsigned tx = 0; tx < 112; ++tx) {
+            const uint8_t* q = small + (ty * 112 + tx) * 3;
+            unsigned x0 = tx * 400 / 112, x1 = (tx + 1) * 400 / 112, y0 = ty * 240 / 64, y1 = (ty + 1) * 240 / 64;
+            if (x1 <= 200) assert(q[0] == 0);
+            if (x0 >= 200) assert(q[0] == 200);
+            assert(q[1] + 1u >= (y0 + y1 - 1) / 2 && q[1] <= (y0 + y1) / 2 + 1);
+            assert(q[2] >= 40 && q[2] <= 60); /* 3x3 boxes: 4 or 5 of 9 */
+        }
+    for (unsigned y = 0; y < 240; ++y) /* the same picture 320 wide */
+        for (unsigned x = 0; x < 320; ++x) {
+            uint8_t* q = rgb + (y * 320 + x) * 3;
+            q[0] = x < 200 ? 0 : 200; q[1] = (uint8_t) y; q[2] = (x + y) & 1 ? 100 : 0;
+        }
+    mp_exif_thumb(rgb, 320, 240, 160, 120, small); /* exactly half: 2x2 averages */
+    assert(small[0] == 0 && small[1] == 1 && small[2] == 50);
+    puts("Exif: Nintendo 3DS fields in each eye, thumbnail last, padding zeroed; in place of JFIF; MPF after it; thumbnails");
+}
+
 /* ---- Eye reads ---- */
 static void image_tests(void)
 {
@@ -236,6 +392,7 @@ int main(void)
     state_tests();
     label_tests();
     mpo_tests();
+    exif_tests();
     image_tests();
     return 0;
 }

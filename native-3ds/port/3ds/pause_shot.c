@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include "controls.h"
 #include "efb_rgb565.h"
 #include "mpo.h"
@@ -18,7 +19,8 @@
  * Renderer: the marked frame's left and right eyes are read back once it is
  * drawn. Worker thread: the memory card copy (640x480 RGB565, always
  * the 4:3 middle of the screen) for the engine to save, then both eyes as
- * JPEGs in an MPO on the SD card, as wide as the screen shows. */
+ * JPEGs in an MPO on the SD card, as wide as the screen shows, each with
+ * the Exif the Camera app needs to list it. */
 
 extern unsigned mp_native_expanded;
 extern unsigned mp_native_frame_number(void);
@@ -182,16 +184,64 @@ static unsigned picture_path(char* path, size_t size)
     return 1;
 }
 
+/* The Exif date, from the console's clock: "YYYY:MM:DD HH:MM:SS". */
+static void exif_date(char* date, size_t size)
+{
+    time_t now = time(NULL);
+    struct tm t;
+    if (!gmtime_r(&now, &t)) memset(&t, 0, sizeof(t));
+    snprintf(date, size, "%04d:%02d:%02d %02d:%02d:%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour,
+             t.tm_min, t.tm_sec);
+}
+/* The Exif software: this title's unique ID, as the 3DS's own screenshots
+ * name theirs (each install profile has its own). */
+static void exif_software(char* software, size_t size)
+{
+    u64 program = 0;
+    if (R_FAILED(APT_GetProgramID(&program))) program = 0;
+    snprintf(software, size, "%05x", (unsigned) (program >> 8) & 0xfffffu);
+}
+/* One eye's JPEG with its Exif, its thumbnail from the same rows. */
+static unsigned eye_jpeg(const unsigned char* rgb, unsigned width, const char* date, const char* software,
+                         unsigned char** jpeg, unsigned long* size)
+{
+    unsigned thumb_width, thumb_height;
+    mp_exif_thumb_size(width, MP_SCREEN_HEIGHT, &thumb_width, &thumb_height);
+    unsigned char* small = malloc(thumb_width * thumb_height * 3);
+    unsigned char *thumb = NULL, *plain = NULL, *app1 = NULL;
+    unsigned long thumb_size = 0, plain_size = 0;
+    size_t app1_size = 0, total = 0;
+    unsigned ok = small != NULL;
+    if (ok) {
+        mp_exif_thumb(rgb, width, MP_SCREEN_HEIGHT, thumb_width, thumb_height, small);
+        ok = mp_native_jpeg_encode_rgb(small, thumb_width, thumb_height, &thumb, &thumb_size) &&
+             thumb_size <= MP_EXIF_THUMB_MAX && (app1 = malloc(MP_EXIF_SEGMENT_BYTES(thumb_size))) &&
+             (app1_size = mp_exif_segment(width, MP_SCREEN_HEIGHT, date, software, thumb, thumb_size, app1)) &&
+             mp_native_jpeg_encode_rgb(rgb, width, MP_SCREEN_HEIGHT, &plain, &plain_size) &&
+             (total = mp_exif_jpeg(plain, plain_size, app1, app1_size, NULL)) && (*jpeg = malloc(total)) &&
+             mp_exif_jpeg(plain, plain_size, app1, app1_size, *jpeg) == total;
+    }
+    *size = ok ? total : 0;
+    free(small);
+    free(thumb);
+    free(app1);
+    free(plain);
+    return ok;
+}
+
 static void save_mpo(void)
 {
     unsigned width = shot_width, left = (MP_SCREEN_WIDTH - width) / 2;
     unsigned char* rgb = malloc(width * MP_SCREEN_HEIGHT * 3);
     unsigned char* jpeg[2] = {NULL, NULL};
     unsigned long size[2] = {0, 0};
+    char date[24], software[8];
+    exif_date(date, sizeof(date));
+    exif_software(software, sizeof(software));
     unsigned ok = rgb != NULL;
     for (unsigned i = 0; ok && i < 2; ++i) {
         mp_shot_rgb_rows(eyes[i], left, width, rgb);
-        ok = mp_native_jpeg_encode_rgb(rgb, width, MP_SCREEN_HEIGHT, &jpeg[i], &size[i]);
+        ok = eye_jpeg(rgb, width, date, software, &jpeg[i], &size[i]);
     }
     free(rgb);
     size_t total = ok ? mp_mpo_build(jpeg[0], size[0], jpeg[1], size[1], NULL) : 0;

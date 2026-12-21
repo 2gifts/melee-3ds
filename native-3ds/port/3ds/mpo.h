@@ -168,4 +168,181 @@ static void mp_shot_rgb_rows(const uint32_t* words, unsigned left, unsigned widt
             q[0] = (uint8_t) (w >> 24); q[1] = (uint8_t) (w >> 16); q[2] = (uint8_t) (w >> 8);
         }
 }
+
+/* ---- Exif ----
+ * The Nintendo 3DS Camera app lists only pictures with Exif: a JPEG with
+ * just JFIF, MPF or not, never shows. Each eye gets an Exif APP1 the way
+ * the 3DS's own screenshots have it (big-endian): Make, Model, the
+ * software's title, the dates, and a thumbnail. Nintendo's MakerNote is
+ * not needed. */
+
+/* The thumbnail: 112x64 for a WIDE picture, as 3DS screenshots; 160x120
+ * (the Exif size) for 4:3. */
+static void mp_exif_thumb_size(unsigned width, unsigned height, unsigned* thumb_width, unsigned* thumb_height)
+{
+    unsigned wide = width * 3 > height * 4;
+    *thumb_width = wide ? 112 : 160;
+    *thumb_height = wide ? 64 : 120;
+}
+/* Top-down RGB rows scaled down to thumb_width x thumb_height, each pixel
+ * the average of the ones it covers. */
+static void mp_exif_thumb(const uint8_t* rgb, unsigned width, unsigned height, unsigned thumb_width,
+                          unsigned thumb_height, uint8_t* out)
+{
+    for (unsigned ty = 0; ty < thumb_height; ++ty)
+        for (unsigned tx = 0; tx < thumb_width; ++tx) {
+            unsigned x0 = tx * width / thumb_width, x1 = (tx + 1) * width / thumb_width;
+            unsigned y0 = ty * height / thumb_height, y1 = (ty + 1) * height / thumb_height;
+            uint32_t sum[3] = {0, 0, 0};
+            for (unsigned y = y0; y < y1; ++y)
+                for (unsigned x = x0; x < x1; ++x)
+                    for (unsigned c = 0; c < 3; ++c) sum[c] += rgb[(y * width + x) * 3 + c];
+            uint32_t n = (x1 - x0) * (y1 - y0);
+            for (unsigned c = 0; c < 3; ++c) out[(ty * thumb_width + tx) * 3 + c] = (uint8_t) ((sum[c] + n / 2) / n);
+        }
+}
+
+/* An IFD being written: its next entry and where its data goes next (TIFF
+ * offsets). Entries must come in tag order; data longer than four bytes
+ * goes after the IFD, at even offsets. */
+typedef struct {
+    uint8_t* tiff;
+    uint8_t* entry;
+    uint32_t data;
+} MPExifIfd;
+static void mp_exif_ifd(MPExifIfd* f, uint8_t* tiff, uint32_t at, unsigned entries)
+{
+    f->tiff = tiff;
+    mp_mpo_be16(tiff + at, entries);
+    f->entry = tiff + at + 2;
+    f->data = at + 2 + entries * 12 + 4;
+}
+static void mp_exif_bytes(MPExifIfd* f, unsigned tag, unsigned type, uint32_t count, const void* bytes, size_t size)
+{
+    uint8_t value[4] = {0, 0, 0, 0};
+    if (size <= 4) memcpy(value, bytes, size);
+    else {
+        memcpy(f->tiff + f->data, bytes, size);
+        if (size & 1) f->tiff[f->data + size] = 0;
+        mp_mpo_be32(value, f->data);
+        f->data += (uint32_t) (size + (size & 1));
+    }
+    mp_mpo_be16(f->entry, tag); mp_mpo_be16(f->entry + 2, type); mp_mpo_be32(f->entry + 4, count);
+    memcpy(f->entry + 8, value, 4);
+    f->entry += 12;
+}
+static void mp_exif_text(MPExifIfd* f, unsigned tag, const char* text)
+{
+    mp_exif_bytes(f, tag, 2, (uint32_t) strlen(text) + 1, text, strlen(text) + 1);
+}
+static void mp_exif_short(MPExifIfd* f, unsigned tag, unsigned v)
+{
+    uint8_t b[2];
+    mp_mpo_be16(b, v);
+    mp_exif_bytes(f, tag, 3, 1, b, 2);
+}
+static void mp_exif_long(MPExifIfd* f, unsigned tag, uint32_t v)
+{
+    uint8_t b[4];
+    mp_mpo_be32(b, v);
+    mp_exif_bytes(f, tag, 4, 1, b, 4);
+}
+static void mp_exif_rational(MPExifIfd* f, unsigned tag, uint32_t numerator, uint32_t denominator)
+{
+    uint8_t b[8];
+    mp_mpo_be32(b, numerator); mp_mpo_be32(b + 4, denominator);
+    mp_exif_bytes(f, tag, 5, 1, b, 8);
+}
+/* The IFD's link to the next IFD (0: none); returns where its data ends. */
+static uint32_t mp_exif_end(MPExifIfd* f, uint32_t next)
+{
+    mp_mpo_be32(f->entry, next);
+    return f->data;
+}
+
+/* Everything in the TIFF before the thumbnail, for the fields below. */
+#define MP_EXIF_FIXED_BYTES 496u
+#define MP_EXIF_SEGMENT_BYTES(thumb_size) (4u + 6u + MP_EXIF_FIXED_BYTES + (thumb_size))
+#define MP_EXIF_THUMB_MAX (0xffffu + 2u - MP_EXIF_SEGMENT_BYTES(0u))
+
+/* The Exif APP1 segment, marker included, of a width x height picture
+ * taken at date ("YYYY:MM:DD HH:MM:SS") by software (the title's five-digit
+ * unique ID in hex, as "00edf"), with a JPEG thumbnail. out holds
+ * MP_EXIF_SEGMENT_BYTES(thumb_size). Returns its size; 0 if the thumbnail
+ * does not fit or a text has the wrong length. */
+static size_t mp_exif_segment(unsigned width, unsigned height, const char* date, const char* software,
+                              const uint8_t* thumb, size_t thumb_size, uint8_t* out)
+{
+    if (thumb_size > MP_EXIF_THUMB_MAX || strlen(date) != 19 || strlen(software) != 5) return 0;
+    size_t total = MP_EXIF_SEGMENT_BYTES(thumb_size);
+    mp_mpo_be16(out, 0xffe1); mp_mpo_be16(out + 2, (unsigned) (total - 2));
+    memcpy(out + 4, "Exif\0\0", 6);
+    uint8_t* tiff = out + 10;
+    memcpy(tiff, "MM\0*", 4); mp_mpo_be32(tiff + 4, 8);
+    MPExifIfd ifd0, sub, interop, ifd1;
+    mp_exif_ifd(&ifd0, tiff, 8, 9);
+    mp_exif_text(&ifd0, 0x010f, "Nintendo");     /* Make */
+    mp_exif_text(&ifd0, 0x0110, "Nintendo 3DS"); /* Model */
+    mp_exif_rational(&ifd0, 0x011a, 72, 1);      /* XResolution */
+    mp_exif_rational(&ifd0, 0x011b, 72, 1);      /* YResolution */
+    mp_exif_short(&ifd0, 0x0128, 2);             /* ResolutionUnit: inches */
+    mp_exif_text(&ifd0, 0x0131, software);       /* Software */
+    mp_exif_text(&ifd0, 0x0132, date);           /* DateTime */
+    mp_exif_short(&ifd0, 0x0213, 2);             /* YCbCrPositioning: co-sited */
+    uint32_t at = ifd0.data;
+    mp_exif_long(&ifd0, 0x8769, at); /* the Exif IFD, after this one's data */
+    uint8_t* ifd0_next = ifd0.entry;
+    mp_exif_end(&ifd0, 0);
+    mp_exif_ifd(&sub, tiff, at, 9);
+    mp_exif_bytes(&sub, 0x9000, 7, 4, "0220", 4);             /* ExifVersion */
+    mp_exif_text(&sub, 0x9003, date);                         /* DateTimeOriginal */
+    mp_exif_text(&sub, 0x9004, date);                         /* DateTimeDigitized */
+    mp_exif_bytes(&sub, 0x9101, 7, 4, "\x01\x02\x03\x00", 4); /* ComponentsConfiguration: YCbCr */
+    mp_exif_bytes(&sub, 0xa000, 7, 4, "0100", 4);             /* FlashpixVersion */
+    mp_exif_short(&sub, 0xa001, 1);                           /* ColorSpace: sRGB */
+    mp_exif_long(&sub, 0xa002, width);                        /* PixelXDimension */
+    mp_exif_long(&sub, 0xa003, height);                       /* PixelYDimension */
+    at = sub.data;
+    mp_exif_long(&sub, 0xa005, at); /* the interoperability IFD */
+    mp_exif_end(&sub, 0);
+    mp_exif_ifd(&interop, tiff, at, 3);
+    mp_exif_text(&interop, 0x0001, "R98");                    /* InteroperabilityIndex */
+    mp_exif_bytes(&interop, 0x0002, 7, 4, "0100", 4);         /* InteroperabilityVersion */
+    mp_exif_text(&interop, 0x1000, "JPEG Exif Ver 2.2");      /* RelatedImageFileFormat */
+    at = mp_exif_end(&interop, 0);
+    mp_mpo_be32(ifd0_next, at); /* IFD1, the thumbnail's */
+    mp_exif_ifd(&ifd1, tiff, at, 6);
+    mp_exif_short(&ifd1, 0x0103, 6); /* Compression: JPEG */
+    mp_exif_rational(&ifd1, 0x011a, 72, 1);
+    mp_exif_rational(&ifd1, 0x011b, 72, 1);
+    mp_exif_short(&ifd1, 0x0128, 2);
+    at = ifd1.data;
+    mp_exif_long(&ifd1, 0x0201, at);                    /* JPEGInterchangeFormat */
+    mp_exif_long(&ifd1, 0x0202, (uint32_t) thumb_size); /* JPEGInterchangeFormatLength */
+    mp_exif_end(&ifd1, 0);
+    if (at != MP_EXIF_FIXED_BYTES) return 0;
+    memcpy(tiff + at, thumb, thumb_size);
+    return total;
+}
+
+/* A JPEG with an APP1 segment (Exif) in place of its JFIF APP0, right
+ * after SOI as Exif has it, written to out (NULL: only the size). 0 if the
+ * data is not a JPEG. */
+static size_t mp_exif_jpeg(const uint8_t* jpeg, size_t size, const uint8_t* app1, size_t app1_size, uint8_t* out)
+{
+    if (size < 4 || jpeg[0] != 0xff || jpeg[1] != 0xd8) return 0;
+    size_t rest = 2;
+    if (jpeg[2] == 0xff && jpeg[3] == 0xe0) {
+        if (size < 6) return 0;
+        size_t length = ((size_t) jpeg[4] << 8) | jpeg[5];
+        if (length < 2 || 4 + length > size) return 0;
+        rest = 4 + length;
+    }
+    size_t total = 2 + app1_size + size - rest;
+    if (!out) return total;
+    out[0] = 0xff; out[1] = 0xd8;
+    memcpy(out + 2, app1, app1_size);
+    memcpy(out + 2 + app1_size, jpeg + rest, size - rest);
+    return total;
+}
 #endif
