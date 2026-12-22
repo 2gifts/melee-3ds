@@ -6,6 +6,7 @@ dist/
 assets/
 *.iso
 *.gcm
+*.ciso
 *.rvz
 *.dol
 *.dat
