@@ -14,6 +14,7 @@
 #include <string.h>
 
 extern HSD_GObj* mnNameNew_804D6C08;
+extern u8 mnNameNew_PortInUse;
 extern char mnNameNew_CurrentNameText[0x10];
 extern unsigned mp_bottom_scene;
 /* mnnamenew.c (presentation_mods.py): table 0-2 the key labels of mode 0-2,
@@ -23,6 +24,7 @@ extern int mp_platform_name_entry_request(void);
 
 static unsigned open_scene = ~0u;
 static unsigned polls, polls_seen, idle;
+static int touched; /* the buttons last read were a touch */
 
 void mp_name_entry_opened(void)
 {
@@ -64,6 +66,7 @@ u32 mp_name_entry_buttons(u32 buttons)
     NameNewEntry* data;
     int request;
     ++polls;
+    touched = 0;
     if (mn_804D6BC8.cooldown != 0 || mnNameNew_804D6C08 == NULL) return buttons;
     request = mp_platform_name_entry_request();
     if (request < 0) return buttons;
@@ -72,14 +75,27 @@ u32 mp_name_entry_buttons(u32 buttons)
         if (request >= MP_NAME_REQUEST_VARIANT && request < MP_NAME_REQUEST_VARIANT + MP_NAME_VARIANTS) {
             if (request - MP_NAME_REQUEST_VARIANT >= variant_count(mn_804A04F0.hovered_selection)) return 0;
             mn_804A04F0.confirmed_selection = (u8) (request - MP_NAME_REQUEST_VARIANT);
+            touched = 1;
             return MenuInput_AButton;
         }
-        return MenuInput_Back;   /* anything else closes the picker, as B does */
+        /* Beside the choices: closes the picker, as B does. A key was touched
+         * before the picker was drawn over it: ignored. */
+        return request == MP_NAME_REQUEST_CLOSE ? MenuInput_Back : buttons;
     }
     if (request > MP_NAME_KEY_OK) return buttons;
     mn_804A04F0.hovered_selection = (u16) request;
     if (request < MP_NAME_KEYS) data->last_key_sel = (u8) request;
+    touched = 1;
     return MenuInput_AButton;
+}
+
+/* The port whose rumble setting a confirmed name takes: the one that pressed
+ * A or START (mn_802295AC). No port pressed a touch, so that is the port the
+ * name entry was opened for; from the VS menu it is open to all four (4). */
+int mp_name_entry_port(void)
+{
+    if (touched && mnNameNew_PortInUse < 4) return mnNameNew_PortInUse;
+    return mn_802295AC();
 }
 
 /* The SIS font atlas index of the SJIS character at s (HSD_SisLib_803A67EC's

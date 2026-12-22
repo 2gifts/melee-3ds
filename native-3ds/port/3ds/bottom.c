@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "bottom.h"
+#include "name_entry_queue.h"
 
 extern void mp_game_bottom_snapshot(MPBottomState*);
 extern const unsigned char* mp_game_bottom_font(void);
@@ -29,16 +30,16 @@ static void present(void){
     gfxScreenSwapBuffers(GFX_BOTTOM,false);last_vblank=C3D_FrameCounter(1);
 }
 /* The game's name entry: the engine's view of it (name_entry.c) and what was
- * drawn of it; a touch on its keyboard waits here for the engine's next read
+ * drawn of it; touches on its keyboard wait here for the engine's next reads
  * of the name entry's buttons. */
 extern void mp_game_name_entry_snapshot(MPNameEntryState*);
 static MPNameEntryState name_entry,name_entry_drawn;
-static int name_entry_request=MP_NAME_REQUEST_NONE;
-int mp_native_name_entry_request(void){int r=name_entry_request;name_entry_request=MP_NAME_REQUEST_NONE;return r;}
+static MPNameEntryQueue name_entry_queue;
+int mp_native_name_entry_request(void){return mp_name_queue_take(&name_entry_queue);}
 static void name_entry_update(void){
     mp_game_name_entry_snapshot(&name_entry);
     unsigned* words=(unsigned*)&name_entry;for(unsigned i=0;i<sizeof(name_entry)/4;++i)words[i]=__builtin_bswap32(words[i]);
-    if(!name_entry.open)name_entry_request=MP_NAME_REQUEST_NONE;
+    if(!name_entry.open)mp_name_queue_clear(&name_entry_queue);
 }
 void mp_native_bottom_init(void){
     gfxSetDoubleBuffering(GFX_BOTTOM,true);
@@ -74,8 +75,7 @@ void mp_native_bottom_frame(unsigned fps,unsigned expanded,unsigned rate,unsigne
     /* The name entry's keyboard, as last drawn; the footer stays usable. */
     name_entry_update();
     if(touch&&!guide&&name_entry_drawn.open&&y<214){
-        int request=mp_bottom_name_entry_touch(&name_entry_drawn,x,y);
-        if(request!=MP_NAME_REQUEST_NONE)name_entry_request=request;
+        mp_name_queue_push(&name_entry_queue,mp_bottom_name_entry_touch(&name_entry_drawn,x,y));
         touch=0;}
     /* Slippi Direct: the online CSS and the code keyboard, as last drawn. */
     if(touch&&!guide&&mp_bottom_online_active(&previous)&&mp_bottom_online_touch(x,y)){dirty=1;touch=0;}
