@@ -10,8 +10,9 @@
  *   sdmc:/3ds/melee/saves/fresh/     (fresh save build)
  * The two builds never share saves. Writes go to a temporary file that
  * replaces the previous one, which is kept as .bak; deletions keep a
- * .deleted copy. A save interrupted mid-write therefore never replaces the
- * last good one, and an orphaned .bak is restored at the next listing. */
+ * .deleted copy and drop the .bak. A save interrupted mid-write therefore
+ * never replaces the last good one, and an orphaned .bak is restored at the
+ * next listing. */
 #ifdef MP_PROFILE_FRESH
 #define MP_PROFILE 1
 #define MP_SAVE_DIR "sdmc:/3ds/melee/saves/fresh/"
@@ -318,9 +319,18 @@ static int file_now(const char* path, const void* src, unsigned size) {
 }
 
 static int remove_now(const char* name) {
-    char path[192], kept[192];
+    char path[192], kept[192], backup[192];
     path_of(path, sizeof(path), name, "");
     path_of(kept, sizeof(kept), name, ".deleted");
+    path_of(backup, sizeof(backup), name, ".bak");
+    /* The .bak goes first: left alone, the next listing would take it for an
+     * interrupted save and bring the deleted file back. Interrupted here,
+     * the file itself is still in place. */
+    remove(backup);
+    if (exists(backup))
+        return -1;
+    if (!exists(path))
+        return 0; /* never written; keep an older .deleted copy */
     remove(kept);
     return rename(path, kept);
 }

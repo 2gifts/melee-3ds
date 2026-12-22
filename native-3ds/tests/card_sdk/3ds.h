@@ -1,0 +1,30 @@
+/* The console calls card_storage.c uses. No thread can be created, so every
+ * SD write happens at once. */
+#ifndef CARD_TEST_3DS_H
+#define CARD_TEST_3DS_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+typedef int32_t s32;
+typedef uint64_t u64;
+typedef void* Thread;
+typedef int LightLock, LightEvent;
+enum { RESET_ONESHOT, RESET_STICKY };
+#define CUR_THREAD_HANDLE 0
+#define SYSCLOCK_ARM11 268111856ull
+static inline void LightLock_Init(LightLock* l) { (void) l; }
+static inline void LightLock_Lock(LightLock* l) { (void) l; }
+static inline void LightLock_Unlock(LightLock* l) { (void) l; }
+static inline void LightEvent_Init(LightEvent* e, int reset) { (void) e; (void) reset; }
+static inline void LightEvent_Signal(LightEvent* e) { (void) e; }
+static inline void LightEvent_Clear(LightEvent* e) { (void) e; }
+static inline void LightEvent_Wait(LightEvent* e) { (void) e; }
+static inline void svcGetThreadPriority(s32* p, int thread) { (void) p; (void) thread; }
+static inline Thread threadCreate(void (*f)(void*), void* arg, size_t stack, int priority, int core, bool detached)
+{
+    (void) f; (void) arg; (void) stack; (void) priority; (void) core; (void) detached;
+    return NULL;
+}
+static inline u64 svcGetSystemTick(void) { return 0; }
+static inline u64 osGetTime(void) { return 4000000000000ull; }
+#endif
