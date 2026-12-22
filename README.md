@@ -92,6 +92,7 @@ In the everything-unlocked build, Versus starts with **4 stocks, 8 minutes, item
 | ZL / ZR, or L + A | Grab |
 | C-stick | Directional attack |
 | START | Confirm / pause / Training menu |
+| While paused | Circle Pad: rotate the camera; C-stick: move it; X / Y: zoom; L / R: next fighter |
 | 3D slider | Adjust depth; fully down selects 2D |
 | Touch the bottom-screen buttons | Toggle the FPS display, choose the frame-rate mode (AUTO / 30 / 60), change the view, or show controls |
 | Touch CONTROLS, then CUSTOMIZE | Remap buttons for matches (for example ZL to jump) and turn tap jump on or off; saved on the SD card |
