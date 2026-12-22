@@ -7,7 +7,7 @@ is unavailable; the launcher then shows the file name.
 """
 import struct
 import subprocess
-from build import ROOT
+from build import ROOT, BANNERTOOL
 
 TITLES = {
     'unlocked': ('Super Smash Bros. Melee', 'Everything unlocked - saves in 3ds/melee/saves/unlocked'),
@@ -105,7 +105,7 @@ def disc_icon(profile, size=48):
 
 
 def make_smdh(out, profile):
-    bannertool = ROOT / '.toolchain/home-menu/bannertool/windows-x86_64/bannertool.exe'
+    bannertool = BANNERTOOL
     try:
         banner = banner_image()
     except ImportError:
