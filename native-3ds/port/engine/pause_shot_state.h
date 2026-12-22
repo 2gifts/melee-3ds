@@ -45,6 +45,14 @@ typedef struct {
 
 static inline unsigned mp_shot_busy(const MPShot* s) { return s->state != MP_SHOT_IDLE; }
 
+/* Pictures need the regular pause screen, and a game that may stay paused
+ * until they are saved. Online it may not: the opponent's game unpauses on
+ * the same frame, and the two would no longer match. */
+static inline unsigned mp_shot_pause_allowed(unsigned regular_pause, unsigned online)
+{
+    return regular_pause && !online;
+}
+
 /* The game must stay paused: a pause-screen picture is being taken or saved. */
 static inline unsigned mp_shot_holds_pause(const MPShot* s)
 {

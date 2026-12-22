@@ -13,6 +13,7 @@
 #include <sysdolphin/baselib/mobj.h>
 #include <sysdolphin/baselib/tobj.h>
 #include "pause_shot_state.h"
+#include "slippi_engine.h"
 #include "shoot_label.h"
 /* Pictures from the pause screen (Z, or the bottom screen's button), and a
  * 3D copy of Camera Mode's photos. The 3D picture is read and saved as an
@@ -88,11 +89,12 @@ static void set_z_label(int shoot)
     }
 }
 
-/* Pictures need the regular pause screen (not Training's menu, Camera
- * Mode's camera controller, or a pause with no overlay). */
+/* The regular pause screen is not Training's menu, Camera Mode's camera
+ * controller, or a pause with no overlay. No pictures in Slippi matches. */
 static int shot_allowed(VsSceneController* c, int flag)
 {
-    return flag == 1 && !c->start.x3_6 && gm_GetCurrentGameMode() != GM_CAMERA_MODE;
+    return mp_shot_pause_allowed(flag == 1 && !c->start.x3_6 && gm_GetCurrentGameMode() != GM_CAMERA_MODE,
+                                 mp_slippi_online_active());
 }
 
 /* At pause: whether the Z legend shows, and which label it carries. */
