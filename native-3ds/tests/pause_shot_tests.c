@@ -435,8 +435,18 @@ static void image_tests(void)
     puts("Eye reads: top-down RGB rows for WIDE and 4:3, 4:3 640x480 memory card copy");
 }
 
+static void allowed_tests(void)
+{
+    assert(mp_shot_pause_allowed(1, 0));
+    assert(!mp_shot_pause_allowed(0, 0));
+    assert(!mp_shot_pause_allowed(1, 1)); /* a Slippi match */
+    assert(!mp_shot_pause_allowed(0, 1));
+    puts("Allowed: the regular pause screen, never in an online match");
+}
+
 int main(void)
 {
+    allowed_tests();
     state_tests();
     hold_tests();
     label_tests();
