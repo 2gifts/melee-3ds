@@ -131,4 +131,6 @@ void mp_native_audio(const u8*be,unsigned samples){
     ndspChnWaveBufAdd(0,w);next=(next+1)%AUDIO_BLOCKS;
     if(prebuffering&&(queued+1)*AUDIO_SLICES>=AUDIO_PREFILL_BLOCKS){prebuffering=0;ndspChnSetPaused(0,false);}
 }
+/* Headphones plugged in; no while the DSP service is not open or fails. */
+int mp_native_headphones(void){bool in=false;return ready==1&&R_SUCCEEDED(DSP_GetHeadphoneStatus(&in))&&in;}
 void mp_native_audio_exit(void){if(ready==1){ndspChnWaveBufClear(0);ndspExit();linearFree(pcm);}ready=-1;}

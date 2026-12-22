@@ -175,6 +175,7 @@ static float(*layer_uv)[2];static int layer_attributes;
 #ifdef MP_SMOKE_TEST
 unsigned layered_draws;
 unsigned shield_draws[2];
+unsigned decal_draws;
 #endif
 static u16*indices;static unsigned index_count;
 static unsigned flushed_vertices,flushed_indices;
@@ -1133,6 +1134,15 @@ static void renderer_begin(void)
         else C3D_RenderTargetSetOutput(mono_target,GFX_TOP,GFX_LEFT,OUTPUT_FLAGS);
     }
     target=stereo_active?stereo_target:mono_target;
+    /* A pause picture with the slider down draws both eyes but keeps the
+     * last frame on screen, which would otherwise jump to the left eye
+     * (pause_shot.c). Shown again once 3D stays on without it (slider up). */
+    {extern unsigned mp_native_shot_hidden(void);static unsigned hidden,shown;
+     if(!stereo_active)hidden=0;
+     else if(mp_native_shot_hidden()){shown=0;
+        if(!hidden){hidden=1;C3D_RenderTargetDetachOutput(eye_output[0]);C3D_RenderTargetDetachOutput(eye_output[1]);gfxSet3D(false);}}
+     else if(hidden&&++shown>=3){hidden=0;gfxSet3D(true);
+        C3D_RenderTargetSetOutput(eye_output[0],GFX_TOP,GFX_LEFT,OUTPUT_FLAGS);C3D_RenderTargetSetOutput(eye_output[1],GFX_TOP,GFX_RIGHT,OUTPUT_FLAGS);}}
     if(stereo_active){stereo_shift_valid=0;stereo_shift(0,0);}
     /* Context bindings outlive a GPU frame. Drop them before compacting or
      * freeing cache objects, including when the next draw is untextured. */
@@ -1317,7 +1327,25 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     static unsigned sampled;
     if(sampled++<5){char text[200];const Vertex*v=submitted;snprintf(text,sizeof(text),"GX draw texture=%08lx fmt=%lu %lux%lu rgba=%.2f %.2f %.2f %.2f uv=%.2f %.2f\n",(unsigned long)d.image,(unsigned long)d.format,(unsigned long)d.w,(unsigned long)d.h,v->c[0],v->c[1],v->c[2],v->c[3],v->t[0],v->t[1]);mp_native_log(text);}
     unsigned env_key=d.layer?8:t?!!d.texture_rgb|(!!d.texture_alpha<<1)|((!!d.texture_alpha&&(d.format==0||d.format==1))<<2):0;
-    if(d.layer&&layer.mode){
+    if(d.layer&&layer.mode==MP_FRAGMENT_DECAL){
+        /* 0: base texture x constant. 1: mix(previous, label, label alpha).
+         * I4/I8 have no alpha channel here; GX reads their intensity. */
+        for(unsigned i=0;i<3;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
+        C3D_TexEnv*env=C3D_GetTexEnv(0);
+        GPU_TEVOP_A base_alpha=d.format==0||d.format==1?GPU_TEVOP_A_SRC_R:GPU_TEVOP_A_SRC_ALPHA;
+        C3D_TexEnvSrc(env,C3D_Both,GPU_TEXTURE0,GPU_CONSTANT,0);C3D_TexEnvFunc(env,C3D_Both,GPU_MODULATE);
+        C3D_TexEnvOpAlpha(env,base_alpha,GPU_TEVOP_A_SRC_ALPHA,0);C3D_TexEnvColor(env,layer.tint);
+        env=C3D_GetTexEnv(1);
+        int intensity=layer.format==0||layer.format==1;
+        GPU_TEVOP_A label_alpha=intensity?GPU_TEVOP_A_SRC_R:GPU_TEVOP_A_SRC_ALPHA;
+        C3D_TexEnvSrc(env,C3D_Both,GPU_TEXTURE1,GPU_PREVIOUS,GPU_TEXTURE1);C3D_TexEnvFunc(env,C3D_Both,GPU_INTERPOLATE);
+        C3D_TexEnvOpRgb(env,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_COLOR,intensity?GPU_TEVOP_RGB_SRC_R:GPU_TEVOP_RGB_SRC_ALPHA);
+        C3D_TexEnvOpAlpha(env,label_alpha,GPU_TEVOP_A_SRC_ALPHA,label_alpha);
+        raster_state.valid|=STATE_TEXENV;
+#ifdef MP_SMOKE_TEST
+        ++decal_draws;
+#endif
+    }else if(d.layer&&layer.mode){
         for(unsigned i=0;i<3;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
         C3D_TexEnv*env=C3D_GetTexEnv(0);
         GPU_TEVSRC texture_source=two_uv?GPU_TEXTURE1:GPU_TEXTURE0;
@@ -1830,4 +1858,14 @@ clear:
     }
 }
 void mp_renderer_counts(unsigned*v,unsigned*d){*v=render_vertex_count;*d=draw_count;}
+/* Pause pictures (pause_shot.c): one eye of the last frame drawn in 3D, as
+ * 400x240 RGBA8 readback words (efb_rgb565.h's layout) in linear memory.
+ * Call between frames, inside FrameBegin/FrameEnd; 0 if it was not 3D.
+ * The copy is only queued: read it after another FrameBegin has waited for
+ * it, and invalidate the cache again then. */
+unsigned mp_renderer_read_eye(unsigned eye,u32*out){
+    if(!stereo_active||!stereo_target||eye>1)return 0;
+    C3D_SyncDisplayTransfer((u32*)stereo_target->frameBuf.colorBuf+eye*240*400,GX_BUFFER_DIM(240,400),out,GX_BUFFER_DIM(240,400),0);
+    GSPGPU_InvalidateDataCache(out,240*400*4);return 1;
+}
 void mp_renderer_exit(void){C3D_Fini();for(unsigned i=0;i<EFB_SLOTS;++i)if(efb_textures[i].texture.tex.data)C3D_TexDelete(&efb_textures[i].texture.tex);if(efb_capture.data)C3D_TexDelete(&efb_capture);for(unsigned i=0;i<NATIVE_GEOMETRY_ENTRIES;++i)native_geometry_free(&native_geometry[i]);for(unsigned i=0;i<texture_count;++i)C3D_TexDelete(&textures[i].tex);linearFree(efb_pixels);linearFree(indices);linearFree(vertices);linearFree(layer_uv);linearFree(tm_uv);shaderProgramFree(&point_program);shaderProgramFree(&program);shaderProgramFree(&dual_program);shaderProgramFree(&stereo_program);shaderProgramFree(&stereo_point_program);shaderProgramFree(&stereo_dual_program);DVLB_Free(dvlb);DVLB_Free(dual_dvlb);DVLB_Free(stereo_dvlb);DVLB_Free(stereo_dual_dvlb);for(unsigned i=0;i<6;++i)shaderProgramFree(&clamped_program[i]);for(unsigned i=0;i<4;++i)DVLB_Free(clamped_dvlb[i]);}

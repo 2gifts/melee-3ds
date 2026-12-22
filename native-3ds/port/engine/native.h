@@ -29,4 +29,7 @@ void mp_gx_cache_range(void *data, unsigned size, unsigned cpu_written);
 int mp_dvd_pending(void);
 /* Build profile: 0 everything unlocked, 1 fresh save (card_storage.c). */
 unsigned mp_platform_profile(void);
+/* The Sound Test menu's step: is a song started? Returns 1 if the lid is shut
+ * (port/3ds/sound_test.c). */
+unsigned mp_platform_sound_test(unsigned song_started);
 #endif

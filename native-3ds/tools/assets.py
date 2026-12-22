@@ -10,6 +10,8 @@ import json
 from pathlib import Path, PurePosixPath
 import struct
 
+from ciso import CisoError, open_disc
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = json.loads((ROOT / "upstream.lock.json").read_text())
 
@@ -170,17 +172,22 @@ def extract_fonts(dol, output):
         raw = dol_region(data,address,size)
         target = output / "sysdolphin/baselib" / (name+".inc")
         target.parent.mkdir(parents=True,exist_ok=True)
-        with target.open("x") as f:
+        if target.exists():
+            raise AssetError(f"{target} already exists (existing files are preserved)")
+        # Renamed when complete, so an interrupted run leaves no short file.
+        partial = target.with_suffix(".partial")
+        with partial.open("w") as f:
             for start in range(0,len(raw),stride):
                 f.write("{{" + ",".join(f"0x{v:02x}" for v in raw[start:start+stride]) + "}},\n")
+        partial.rename(target)
 
 
 def disc_info(path):
-    size = path.stat().st_size
-    with path.open("rb") as f:
+    f, size = open_disc(path)
+    with f:
         h = read_exact(f, 0, 0x440)
         if h[:6] != b"GALE01" or h[6] != 0 or h[7] != 2 or u32(h, 0x1c) != 0xc2339f3d:
-            raise AssetError("Expected uncompressed GALE01 US v1.02 ISO/GCM; convert RVZ in Dolphin first")
+            raise AssetError("Expected GALE01 US v1.02 ISO/GCM or CISO; convert RVZ and other formats to ISO in Dolphin first")
         dol, fst, fst_size = (u32(h,n) for n in (0x420,0x424,0x428))
         if fst_size < 12 or fst_size > 16*1024*1024 or fst+fst_size > size:
             raise AssetError("Invalid FST range")
@@ -240,7 +247,8 @@ def extract_iso(source, output):
     (root / "sys/main.dol").write_bytes(dol)
     (root / "sys/fst.bin").write_bytes(fst)
     records = []
-    with source.open("rb") as src:
+    src, _ = open_disc(source)
+    with src:
         for entry in entries:
             dest = files.joinpath(*PurePosixPath(entry.path).parts)
             if not dest.resolve().is_relative_to(files):
@@ -288,7 +296,7 @@ def main():
                     json.dump(report, f, indent=2)
             else:
                 print(json.dumps(report, indent=2))
-    except (AssetError, OSError) as exc:
+    except (AssetError, CisoError, OSError) as exc:
         ap.exit(1, f"Asset error: {exc}\n")
 
 

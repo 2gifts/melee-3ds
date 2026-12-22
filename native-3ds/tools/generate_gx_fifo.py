@@ -156,7 +156,7 @@ def main():
     lines.append('#ifndef MP_GX_FIFO_OPS_H')
     lines.append('#define MP_GX_FIFO_OPS_H')
     lines.append('enum{GXOP_WRAP=1,GXOP_BYTES,GXOP_FRAME_END,GXOP_STEREO,GXOP_LIST,GXOP_LIST_INLINE,GXOP_DC_RANGE,')
-    lines.append('    GXOP_INIT,GXOP_LEFT_CAPTURE,GXOP_COPY_YSCALE,')
+    lines.append('    GXOP_INIT,GXOP_LEFT_CAPTURE,GXOP_COPY_YSCALE,GXOP_SHOT,')
     lines.append('    ' + ',\n    '.join(ops) + ',GXOP_COUNT};')
     lines.extend(protos)
     lines.append('#endif')

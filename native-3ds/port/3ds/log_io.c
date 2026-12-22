@@ -3,7 +3,8 @@
 #include <string.h>
 #include "log_progress.h"
 
-/* The game produces text on one OS thread (its BE8 threads are cooperative).
+/* The game produces text on one OS thread (its BE8 threads are cooperative);
+ * the render and pause picture workers also log, so producers take a lock.
  * A sleeping native thread owns the SD file. It can preempt a stalled game
  * to preserve buffered logs; file IPC yields the CPU back to the game. */
 #define LOG_CAPACITY 32768
@@ -13,9 +14,7 @@ static LightEvent wake;
 static char queue[LOG_CAPACITY],stdio_buffer[8192];
 static unsigned read_cursor,write_cursor,flush_request,flush_done,stopping;
 static unsigned progress;
-#ifdef MP_RENDER_WORKER
 static LightLock producer_lock;
-#endif
 unsigned log_flushes,log_flush_ticks,log_dropped,log_errors;
 extern unsigned mp_native_ticks(void);
 unsigned mp_log_phase(unsigned phase){
@@ -63,9 +62,7 @@ static void log_worker(void* unused){
     }
 }
 void mp_log_init(void){
-#ifdef MP_RENDER_WORKER
     LightLock_Init(&producer_lock);
-#endif
 #ifdef MP_FEASIBILITY_AUTO
     file=fopen("sdmc:/3ds/melee/feasibility.log","w");
 #else
@@ -89,13 +86,10 @@ static void append_text(const char* text){
     __atomic_store_n(&write_cursor,cursor+size,__ATOMIC_RELEASE);LightEvent_Signal(&wake);
 }
 void mp_log_append(const char* text){
-#ifdef MP_RENDER_WORKER
+    if(!file)return; /* also before the lock exists */
     LightLock_Lock(&producer_lock);
-#endif
     append_text(text);
-#ifdef MP_RENDER_WORKER
     LightLock_Unlock(&producer_lock);
-#endif
 }
 void mp_log_flush(int wait){
     if(!file)return;

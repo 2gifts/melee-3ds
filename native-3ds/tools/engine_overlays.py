@@ -465,9 +465,9 @@ unsigned mp_bottom_css(unsigned slot)
         contents=source.read_text(encoding='utf-8')
         old='            ftParts_800750C8(fighter, 2, 0);\n            ftParts_800750C8(fighter, 0, 1);'
         assert contents.count(old)==1
-        changed=contents.replace(old,'''            extern volatile unsigned mp_performance_low_poly;
+        changed=contents.replace(old,'''            extern int mp_performance_fighter_low_poly(int slot);
             ftParts_800750C8(fighter, 2, 0);
-            if (mp_performance_low_poly && fighter->x5AC.xC[1] != NULL) {
+            if (mp_performance_fighter_low_poly(fighter->player_id) && fighter->x5AC.xC[1] != NULL) {
                 ftParts_800750C8(fighter, 0, 0);
                 ftParts_800750C8(fighter, 1, 1);
             } else {

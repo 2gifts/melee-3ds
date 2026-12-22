@@ -168,6 +168,13 @@ void mp_gx_set_stereo(unsigned depth){
     if(!mp_gx_async){mp_gx_stereo_depth=depth;return;}
     u32*r=gx_fifo_begin(2);r[1]=depth;gx_fifo_end(r,GXOP_STEREO,2);
 }
+/* A pause picture: capture the frame being recorded, once it is drawn
+ * (port/engine/pause_shot.c, port/3ds/pause_shot.c). */
+void mp_gx_shot_mark(void){
+    extern void mp_platform_shot_mark(void);
+    if(!mp_gx_async){mp_platform_shot_mark();return;}
+    u32*r=gx_fifo_begin(1);gx_fifo_end(r,GXOP_SHOT,1);
+}
 
 /* A display list rewritten by the CPU (and flushed, as the GameCube GPU
  * required) within the last two frames is copied into the record, so a
@@ -265,6 +272,7 @@ static void gx_replay(unsigned op,const u32*r){
     case GXOP_INIT:gxr_GXInit(NULL,0);break;
     case GXOP_LEFT_CAPTURE:gxr_mp_gx_left_capture(r[1]);break;
     case GXOP_COPY_YSCALE:gxr_GXSetDispCopyYScale(gx_fifo_float(r[1]));break;
+    case GXOP_SHOT:{extern void mp_platform_shot_mark(void);mp_platform_shot_mark();break;}
     default:gx_replay_generated(op,r);
     }
 }
