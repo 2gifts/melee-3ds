@@ -4,7 +4,7 @@ Development is complete for now at a hardware-tested playable milestone. This re
 
 **Versus and Training on New 3DS have received the most testing.** Full matches, results, rematches, audio, the touch-screen dashboard, stereoscopic 3D, and HOME Menu launch have been exercised. The smaller New 3DS is the physically tested model. New 3DS XL and New 2DS XL are targets; original-model systems are unsupported.
 
-The port preserves Melee's original gameplay code and stage collision while adapting rendering, audio, controls, and platform services. UCF input fixes and editable offline defaults are intentional additions. This is not a claim of exhaustive, tournament-certified equivalence across every mode.
+The port preserves Melee's original gameplay code and stage collision while adapting rendering, audio, controls, and platform services. UCF input fixes and editable offline defaults are intentional additions, as is Sound Test playback with the lid closed (headphones in; L and R change song). This is not a claim of exhaustive, tournament-certified equivalence across every mode.
 
 Performance depends on the scene. With 3D on, 1v1 matches run at 60 FPS on most stages, and casual four-fighter matches on large stages hold a steady 30 FPS (the bottom screen's AUTO rate mode switches between the two). A few single-player stages with fighter teams can still drop into the teens or 20s. Game logic runs at full speed almost everywhere. [Overview and controls](../../README.md).
 

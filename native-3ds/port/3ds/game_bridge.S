@@ -107,6 +107,7 @@ SDKBRIDGE mp_platform_card_remove,mp_native_card_remove
 SDKBRIDGE mp_platform_card_time,mp_native_card_time
 SDKBRIDGE mp_platform_card_sync,mp_native_card_sync
 SDKBRIDGE mp_platform_tap_jump,mp_native_tap_jump
+SDKBRIDGE mp_platform_sound_test,mp_native_sound_test
 SDKBRIDGE mp_platform_profile,mp_native_profile
 SDKBRIDGE mp_be_sin,sin
 SDKBRIDGE mp_be_cos,cos

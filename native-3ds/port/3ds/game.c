@@ -228,6 +228,7 @@ void mp_native_frame_main(void)
 #endif
     hidScanInput();
     unsigned held=hidKeysHeld();mp_native_display_keys(held);
+    {extern void mp_native_sound_test_poll(void);mp_native_sound_test_poll();}
     if(!aptMainLoop()||((hidKeysDown()&KEY_SELECT)&&!(held&(KEY_ZL|KEY_ZR)))){
         /* A save written in the last 0.3 s is still in memory (card.c). */
         extern void mp_game_card_flush(void);mp_game_card_flush();
@@ -411,7 +412,11 @@ int main(void)
     if(gx_async)mp_gx_thread_go();
     if(!setjmp(failure_return)){if(!gx_async)mp_renderer_begin();mp_game_boot();if(!gx_async)mp_renderer_end();}
     else if(exit_requested)goto cleanup;
-    else mp_native_log("Original engine paused at reported platform error\n");
+    else{
+        /* The error loop below does not poll Sound Test: allow sleep again. */
+        extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();
+        mp_native_log("Original engine paused at reported platform error\n");
+    }
 #else
     model=read_asset("PlFxNr.dat",&size);
 #endif
@@ -449,6 +454,7 @@ cleanup:
 #endif
     {extern void mp_native_shot_exit(void);mp_native_shot_exit();} /* a picture still being saved */
     mp_native_cpu_exit();
+    {extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();}
     {extern void mp_native_audio_exit(void);mp_native_audio_exit();}
     {extern void mp_native_files_exit(void);mp_native_files_exit();}
     mp_native_log("Game application exit\n");mp_log_close();
