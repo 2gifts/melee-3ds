@@ -1,13 +1,15 @@
-"""Local Slippi network tests. Never contacts mm.slippi.gg: every config
-written here points mm_host at the fake server on 127.0.0.1, with dummy
-credentials.
+"""Local Slippi network tests. Never contacts Slippi: every config
+written here points mm_url and stun_servers at tools/slippi/fake_mm.py on
+127.0.0.1, with dummy credentials.
 
     python tools/slippi/net_test.py pc-pair      # fake MM + two Dolphin-like fake peers
     python tools/slippi/net_test.py pc-client    # fake MM + fake peer + PC build of the 3DS self-test
     python tools/slippi/net_test.py azahar DSX   # fake MM + fake peer + the 3DS self-test in Azahar
 Options: --frames N, --drop PCT (fake peer drops that share of its pad
 packets), --delay-a/--delay-b, --mm-port, --seconds (emulator run time),
---second-is-host, --code-encoding ascii.
+--second-is-host, --code-encoding ascii, --tls (wss:// with a certificate made
+for the run; needs openssl), --mm-drop N (cut the first N connections after
+joined), --mm-hold-first MS.
 
 Build the tools first: python tools/slippi/build_tools.py
 Logs: build/slippi-tests/<mode>/*.log
@@ -26,21 +28,43 @@ OUT = ROOT / 'build/slippi-tests'
 
 USERS = {
     'a': {'uid': 'local-test-uid-a', 'playKey': 'dummy-play-key-a', 'connectCode': 'TEST#001', 'displayName': 'Test 3DS',
-          'latestVersion': '3.6.4'},
+          'latestVersion': '3.7.0'},
     'b': {'uid': 'local-test-uid-b', 'playKey': 'dummy-play-key-b', 'connectCode': 'PEER#002', 'displayName': 'Fake Dolphin',
-          'latestVersion': '3.6.4'},
+          'latestVersion': '3.7.0'},
 }
 
 
-def write_profile(folder, who, opponent, args, delay, extra=()):
+def fake_mm(args, *extra):
+    """The command line of the fake matchmaking server."""
+    return [sys.executable, ROOT / 'tools/slippi/fake_mm.py', '--port', args.mm_port, *extra]
+
+
+def make_certificates(folder):
+    """A root and a certificate for 127.0.0.1, for this run only."""
+    def openssl(*a):
+        subprocess.run(['openssl', *map(str, a)], check=True, capture_output=True)
     folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'san.txt').write_text('subjectAltName=IP:127.0.0.1,DNS:127.0.0.1\nextendedKeyUsage=serverAuth\n')
+    openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', folder / 'ca.key', '-out', folder / 'ca.pem',
+            '-days', 2, '-subj', '/CN=Local test root')
+    openssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', folder / 'mm.key', '-out', folder / 'mm.csr', '-subj', '/CN=127.0.0.1')
+    openssl('x509', '-req', '-in', folder / 'mm.csr', '-CA', folder / 'ca.pem', '-CAkey', folder / 'ca.key', '-CAcreateserial',
+            '-days', 2, '-extfile', folder / 'san.txt', '-out', folder / 'mm.pem')
+
+
+def write_profile(folder, who, opponent, args, delay, extra=()):
+    tls = getattr(args, 'tls', None)
+    folder.mkdir(parents=True, exist_ok=True)
+    if tls:
+        shutil.copy(tls / 'ca.pem', folder / 'test-ca.pem')
     (folder / 'user.json').write_text(json.dumps(USERS[who], indent=2), encoding='utf-8')
     lines = [
         '# written by tools/slippi/net_test.py: local fake server only',
         f'opponent={opponent}',
         f'delay={delay}',
-        'mm_host=127.0.0.1',
-        f'mm_port={args.mm_port}',
+        f'mm_url={"wss" if tls else "ws"}://127.0.0.1:{args.mm_port}/v1/queue',
+        f'stun_servers=127.0.0.1:{args.mm_port},127.0.0.1:{args.mm_port + 1}',
+        *(['test_tls_ca=test-ca.pem'] if tls else []),
         f'code_encoding={args.code_encoding}',
         *extra,
     ]
@@ -85,13 +109,21 @@ def main():
     ap.add_argument('--second-is-host', action='store_true')
     ap.add_argument('--code-encoding', default='fullwidth')
     ap.add_argument('--label', default='')
+    ap.add_argument('--tls', action='store_true')
+    ap.add_argument('--mm-drop', type=int, default=0)
+    ap.add_argument('--mm-hold-first', type=int, default=0)
     args = ap.parse_args()
 
     out = OUT / (args.mode + (('-' + args.label) if args.label else ''))
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    mm_cmd = [TOOLS / 'slippi_fake_mm.exe', '--port', args.mm_port] + (['--second-is-host'] if args.second_is_host else [])
+    if args.tls:
+        args.tls = out / 'tls'
+        make_certificates(args.tls)
+    mm_cmd = fake_mm(args, *(['--second-is-host'] if args.second_is_host else []), '--drop-after-join', args.mm_drop,
+                     '--delay-first-ms', args.mm_hold_first,
+                     *(['--cert', args.tls / 'mm.pem', '--key', args.tls / 'mm.key'] if args.tls else []))
     procs = {'mm': start(mm_cmd, out / 'fake_mm.log')}
     time.sleep(0.5)
     drop = [f'test_drop_pct={args.drop}'] if args.drop else []

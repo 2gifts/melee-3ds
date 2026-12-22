@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import emu  # noqa: E402
-from net_test import OUT, TOOLS, USERS, start, write_profile  # noqa: E402
+from net_test import OUT, TOOLS, USERS, fake_mm, start, write_profile  # noqa: E402
 
 ROOT = emu.ROOT
 
@@ -46,7 +46,7 @@ def main():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     procs = {}
-    mm_cmd = [TOOLS / 'slippi_fake_mm.exe', '--port', args.mm_port] + ([] if args.peer_host else ['--second-is-host'])
+    mm_cmd = fake_mm(args) + ([] if args.peer_host else ['--second-is-host'])
     if args.mm_hold_first:
         mm_cmd += ['--delay-first-ms', args.mm_hold_first]
     procs['mm'] = start(mm_cmd, out / 'fake_mm.log')

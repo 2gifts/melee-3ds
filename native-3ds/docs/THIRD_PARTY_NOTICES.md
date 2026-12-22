@@ -76,6 +76,8 @@ The Slippi Direct beta (`port/3ds/slippi/`, `port/engine/slippi/`, `tools/slippi
 
 The beta uses [ENet](http://enet.bespin.org/) 1.3 (`port/3ds/slippi/enet/`, with a 3DS socket backend in `ctru.c`). Copyright (c) 2002-2015 Lee Salzman, MIT license; packages include `ENET-LICENSE.txt`.
 
+Its connection to Slippi's matchmaking service uses [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 2.28 from the devkitPro SDK. Copyright The Mbed TLS Contributors, Apache License 2.0 (`https://www.apache.org/licenses/LICENSE-2.0`).
+
 ## Additional provenance
 
 The port adapts Dolphin Emulator's PowerPC reciprocal-square-root estimate

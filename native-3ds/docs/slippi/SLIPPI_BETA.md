@@ -243,7 +243,7 @@ Bug reports need facts. Right after the problem:
 
 ## Privacy and your account
 
-- The 3DS talks to **Slippi's matchmaking server** (`mm.slippi.gg`), the same way Slippi Dolphin does, to find your opponent. It then connects **directly** to your opponent's computer.
+- The 3DS talks to **Slippi's matchmaking server** (`matchmaking.slippi.gg`, over an encrypted connection), the same way Slippi Dolphin does, to find your opponent. It then connects **directly** to your opponent's computer.
   - As with any peer-to-peer game, your opponent's computer sees your IP address, and you see theirs.
 - The 3DS sends your login key (`playKey`) **only** to Slippi's matchmaking server. It's never logged or sent anywhere else.
 - The 3DS introduces itself to Slippi's server as a current Slippi Dolphin netplay version, because the server only matches compatible versions. Advanced users can change this with `app_version=` in `SD:/3ds/melee/slippi/config.ini`, for example if Slippi updates and matching stops working.
@@ -258,4 +258,5 @@ Bug reports need facts. Right after the problem:
   - The builder downloads `slpCSS.dat` from there (pinned and hash-checked) and makes the menus from **your** disc.
   - **This is not an official Slippi product.**
 - **[ENet](http://enet.bespin.org/)** (Lee Salzman, MIT license) is used for the network connection.
+- **[Mbed TLS](https://github.com/Mbed-TLS/mbedtls)** (Apache License 2.0) encrypts the connection to Slippi's matchmaking server.
 - The 3DS port and its credits are described in the main [README](../../../README.md) and [third-party notices](../THIRD_PARTY_NOTICES.md).

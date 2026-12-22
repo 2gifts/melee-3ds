@@ -60,7 +60,7 @@ void mp_platform_slippi_net_new_game(void);
  *  1 OK:   pad for 'frame' queued tagged frame+delay (zero pads for 1..delay
  *          at frame 1) and sent with every un-acked pad; header checksum is
  *          (finalized_frame, checksum) unless config send_checksum=0;
- *          remote_pad12_out = remote pad for 'frame' (8 wire bytes + 4 zero).
+ *          remote_pad12_out = remote pad for 'frame' (9 wire bytes + 3 zero).
  *  2 SKIP: remote pad for 'frame' missing, or Dolphin's time-sync halt (frames
  *          <= 120, ahead > 10 ms). No new local pad; un-acked pads are re-sent
  *          (Dolphin's SendSlippiPad(nullptr)). Retry the same frame next tick.
@@ -72,6 +72,8 @@ int mp_platform_slippi_net_remote_checksum(int *unused_must_be_null);
 int mp_platform_slippi_net_remote_checksum_frame(void);
 unsigned mp_platform_slippi_net_remote_checksum_value(void);
 int mp_platform_slippi_net_ping_ms(void);
+/* 0-255, unpredictable: byte 8 of each local pad (see slippi_seed.h). */
+int mp_platform_slippi_net_random_byte(void);
 /* The opponent's character id once selected, else -1. */
 int mp_platform_slippi_net_remote_character(void);
 /* Time offset (Dolphin CalcTimeOffsetUs): positive = we are ahead. */

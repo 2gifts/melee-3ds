@@ -8,6 +8,7 @@
  * Safety: refuses to queue on the production matchmaking server unless
  * selftest_allow_real_mm=1, so a test config can never reach mm.slippi.gg. */
 #include "slippi_internal.h"
+#include "slippi_mm_msg.h"
 #include "slippi_testpattern.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,8 +55,8 @@ int slippi_selftest_run(void)
     sp_log("selftest: starting (data dir %s)", sp_data_dir());
     if (slippi_init() != 0) { sp_log("selftest: FAIL init: %s", slippi_net_error()); return -1; }
     slippi_config cfg = g_slippi.cfg;
-    if (!strcmp(cfg.mm_host, SLIPPI_MM_HOST_PROD) && !cfg.selftest_allow_real_mm) {
-        sp_log("selftest: refusing to use the real matchmaking server %s; set mm_host to the fake server", cfg.mm_host);
+    if (slippi_mm_is_real(cfg.mm_url) && !cfg.selftest_allow_real_mm) {
+        sp_log("selftest: refusing to use the real matchmaking server %s; set mm_url to the fake server", cfg.mm_url);
         slippi_net_stop();
         return -1;
     }

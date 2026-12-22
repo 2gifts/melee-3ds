@@ -34,6 +34,7 @@
 #include <slippi_engine.h>
 #include <slippi_net_bridge.h>
 #include <slippi_rules.h>
+#include <slippi_seed.h>
 
 void mp_platform_log(const char* text);
 void mp_slippi_gmvs_end_online(int pauser);   /* gmvs.c (tools/slippi_edits/online.py) */
@@ -78,6 +79,7 @@ static struct {
     int active;
     u8 local_index, remote_index, delay;
     u32 rng_offset;
+    MPSeedHistory seed;
     int frame;
     u8 last_local[PAD_SIZE];
     u8 delay_index;
@@ -365,6 +367,24 @@ static void test_pad(PADStatus* pad, int frame)
     }
 }
 
+/* Section 11 of TriggerSendInput: the random bits leave the pads (they sit
+ * where analogA is) before the game sees them, and go into the frame's seed. */
+static void take_seed_bits(PADStatus* stat, int frame)
+{
+    MPSeedPad pads[MP_SEED_PORTS];
+    int i;
+    for (i = 0; i < MP_SEED_PORTS; i++) {
+        int playing = i == on.local_index || i == on.remote_index;
+        pads[i].buttons = playing ? stat[i].button : 0;
+        pads[i].stick_x = stat[i].stickX;
+        pads[i].stick_y = stat[i].stickY;
+        pads[i].rng_bits = playing ? stat[i].analogA : 0;
+        pads[i].character = playing ? (int) Player_GetPlayerCharacter(i) : -1;
+        stat[i].analogA = 0;
+    }
+    mp_seed_frame(&on.seed, frame, pads);
+}
+
 static void exchange_pads(int frame)
 {
     PadLibData* p = &HSD_PadLibData;
@@ -377,11 +397,13 @@ static void exchange_pads(int frame)
         if (on.no_sample_bodies++ < 8) {
             logf_("Slippi online: body %d has no pad sample\n", frame, 0, 0);
         }
+        mp_seed_skip_frame(&on.seed, frame);
         return;
     }
     stat = p->queue[p->qread].stat;
     if (frame < 1) {
         memset(stat, 0, 4 * sizeof *stat);
+        mp_seed_skip_frame(&on.seed, frame);
         return;
     }
     if (frame < START_SYNC_FRAME - on.delay) {
@@ -396,8 +418,10 @@ static void exchange_pads(int frame)
         wire_to_pad(source, on.last_local);
     }
     pad_to_wire(on.last_local, source);
-    /* The opponent only ever sees the first 8 bytes; simulate ours the same way. */
+    /* The opponent only ever sees the first 8 bytes; simulate ours the same
+     * way. The ninth carries this pad's random bits (take_seed_bits). */
     memset(on.last_local + 8, 0, PAD_SIZE - 8);
+    on.last_local[MP_PAD_RNG_BITS] = (u8) mp_platform_slippi_net_random_byte();
 
     for (i = 0; i < DESYNC_ENTRIES; i++) {
         if (on.desync_local[i].frame == on.stable_finalized) {
@@ -436,6 +460,7 @@ static void exchange_pads(int frame)
     memcpy(on.delay_buffer[on.delay_index], on.last_local, PAD_SIZE);
     on.delay_index = (u8) ((on.delay_index + 1) % on.delay);
     wire_to_pad(&stat[on.remote_index], remote);
+    take_seed_bits(stat, frame);
     {
         u8 w0[PAD_SIZE], w1[PAD_SIZE];
         pad_to_wire(w0, &stat[0]);
@@ -789,9 +814,8 @@ int mp_slippi_online_delay(void)
 
 static void sync_rng_proc(HSD_GObj* gobj)
 {
-    u32 f = (u32) global_frame();
     (void) gobj;
-    *seed_ptr = ((f << 16) | (f >> 16)) + on.rng_offset;
+    *seed_ptr = mp_seed_value(&on.seed, global_frame(), on.rng_offset);
 }
 
 void mp_slippi_online_start_melee(StartMeleeData* data)
@@ -825,6 +849,7 @@ void mp_slippi_online_start_melee(StartMeleeData* data)
     on.delay_index = 0;
     memset(on.delay_buffer, 0, sizeof on.delay_buffer);
     memset(on.last_local, 0, sizeof on.last_local);
+    mp_seed_reset(&on.seed);
     memset(on.desync_local, 0, sizeof on.desync_local);
     on.finalized = on.stable_finalized = 0;
     on.tx_checksum = 0;

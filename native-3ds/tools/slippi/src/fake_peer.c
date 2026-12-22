@@ -11,9 +11,10 @@
  *
  * Usage: slippi_fake_peer --dir DIR [--frames N] [--character C] [--linger S]
  *   DIR holds user.json (dummy credentials) and config.ini (opponent=, delay=,
- *   mm_host=127.0.0.1, test_drop_pct=, ...).
+ *   mm_url=ws://127.0.0.1:..., test_drop_pct=, ...).
  */
 #include "slippi_internal.h"
+#include "slippi_mm_msg.h"
 #include "slippi_testpattern.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,7 +50,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     sp_set_data_dir(dir);
     if (slippi_init() != 0) { char e[160]; slippi_error(e, sizeof(e)); sp_log("peer: init failed: %s", e); return 1; }
-    if (!strcmp(g_slippi.cfg.mm_host, SLIPPI_MM_HOST_PROD)) { sp_log("peer: refusing the real matchmaking server; set mm_host"); return 1; }
+    if (slippi_mm_is_real(g_slippi.cfg.mm_url)) { sp_log("peer: refusing the real matchmaking server; set mm_url"); return 1; }
     const int delay = g_slippi.cfg.delay;
     if (slippi_find_match(NULL) != 0) return 1;
 
@@ -113,7 +114,7 @@ int main(int argc, char **argv)
         /* Verify every remote pad that has arrived. */
         int latest = slippi_latest_remote_frame();
         while (verified < latest) {
-            unsigned char pad[8];
+            unsigned char pad[SLIPPI_PAD_DATA_SIZE];
             int f = verified + 1;
             if (slippi_remote_pad(f, pad) != 1 || !slippi_test_pad_ok(remote_port, f, pad)) {
                 if (bad++ < 5) sp_log("peer: bad remote pad for frame %d", f);
@@ -146,7 +147,7 @@ int main(int argc, char **argv)
             slippi_send_pad(0, NULL, 0, 0);   /* SendSlippiPad(nullptr) */
             continue;
         }
-        unsigned char pad[8];
+        unsigned char pad[SLIPPI_PAD_DATA_SIZE];
         slippi_test_pad(mm_index, frame + delay, pad);
         /* --no-checksum: frame 0, which the other side never compares (UI tests). */
         slippi_send_pad(frame + delay, pad, no_checksum ? 0 : finalized, no_checksum ? 0 : slippi_test_checksum(finalized));
@@ -169,7 +170,7 @@ int main(int argc, char **argv)
         slippi_poll();
         int latest = slippi_latest_remote_frame();
         while (verified < latest) {
-            unsigned char pad[8];
+            unsigned char pad[SLIPPI_PAD_DATA_SIZE];
             int f = verified + 1;
             if (slippi_remote_pad(f, pad) != 1 || !slippi_test_pad_ok(remote_port, f, pad)) ++bad;
             verified = f;

@@ -115,6 +115,7 @@ AccessControlInfo:
    - ptm:sysm
    - soc:U
    - ac:u
+   - ssl:C
 SystemControlInfo:
   SaveDataSize: 0KB
   RemasterVersion: 0
@@ -134,4 +135,5 @@ SystemControlInfo:
     ptm: 0x0004013000002202
     ac: 0x0004013000002402
     socket: 0x0004013000002e02
+    ssl: 0x0004013000002f02
     spi: 0x0004013000002302

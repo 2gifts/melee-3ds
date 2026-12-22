@@ -10,23 +10,29 @@ Unlocked's port of them (GPL-3.0-or-later) was used as a cross-reference.
 | Path | What |
 |---|---|
 | `port/3ds/slippi/enet/` | ENet 1.3.13 as vendored by Slippi Ishiiruka (MIT, `LICENSE`). Adds `ctru.c`, the 3DS platform layer. `unix.c` is excluded on the 3DS, and `include/enet/unix.h` pulls `arpa/inet.h` for libctru. |
-| `slippi_plat.[ch]` | Platform layer: time, sleep, lock, thread, log, file, `socInit`/`acInit`, LAN IP fallback. Uses libctru on the 3DS and Win32 for the PC tools. |
+| `slippi_plat.[ch]` | Platform layer: time, sleep, lock, thread, log, file, `socInit`/`acInit`, LAN IP fallback. Uses libctru on the 3DS and Win32 or POSIX for the PC tools. |
 | `slippi_json.[ch]` | Small JSON reader and writer for the matchmaking messages and `user.json`. |
 | `slippi_config.c` | `config.ini`, `user.json`, connect-code Shift-JIS encoding, `ip:port` parsing. |
-| `slippi_mm.c` | Matchmaking client (Dolphin `SlippiMatchmaking`, DIRECT mode). |
+| `slippi_mm.c` | Matchmaking client for Slippi 3.7.0's service, Direct mode: the session on its worker thread, STUN, the match. |
+| `slippi_mm_msg.[ch]`, `slippi_stun.[ch]`, `slippi_ws.[ch]` | Its messages, STUN and WebSocket, without I/O of their own (`tests/slippi_mm_tests.c`). |
+| `slippi_stream.[ch]`, `slippi_roots.c` | TCP and TLS 1.2 (the SDK's mbedTLS 2.28), and the certificate authorities it trusts (`tools/slippi/make_roots.py`). |
+| `port/engine/slippi/seed.c` | The random seed of each online frame (`tests/slippi_seed_tests.c`). |
 | `slippi_p2p.c` | P2P netplay (Dolphin `SlippiNetplayClient`, 1v1). |
 | `slippi_net.[ch]` | Lifecycle, service loop, network thread, native API. |
 | `slippi_bridge.c` | Engine API from `port/include/slippi_net_bridge.h`: lockstep `send_inputs` and the match block. |
 | `slippi_selftest.c`, `slippi_testpattern.h` | Boot self-test, also built for the PC. |
 | `port/3ds/game_bridge.S` | `SDKBRIDGE mp_platform_slippi_net_*` → `slippi_net_*`. `send_inputs` takes 6 arguments and goes through `SDKBRIDGE6` (see below). |
-| `tools/slippi/build_tools.py`, `tools/slippi/src/` | PC tools: fake matchmaking server, fake Dolphin peer, PC build of the self-test. |
+| `tools/slippi/build_tools.py`, `tools/slippi/src/` | PC tools: fake Dolphin peer, PC build of the self-test. |
+| `tools/slippi/fake_mm.py` | Fake matchmaking service (WebSocket, optional TLS) and STUN servers. |
 | `tools/slippi/net_test.py` | Test runner: PC↔PC, PC client, Azahar. |
 
 `tools/build_game.py` compiles `port/3ds/slippi/*.c`. It also compiles `port/3ds/slippi/enet/*.c` with `-w`, into objects named `enet_*.o`. The CIA RSF (`port/3ds/melee.rsf`) now lists `soc:U` and `ac:u`, and the `ac`/`socket` dependencies.
 
 ## Design
 
-**One ENet host per search.** Dolphin binds its matchmaking host to `41000 + rand() % 10000` (or the forced port). After a match it destroys that host and creates the P2P host on the same port, which is what makes hole punching work. That swap blocks for up to 3 s while it waits for the MM disconnect. Here a single host does both jobs: 10 peers, 3 channels, no bandwidth limits. The MM peer is disconnected while the P2P `enet_host_connect` starts. What goes on the wire is the same: same port, same ENet connect (3 channels, data 0).
+**One ENet host per search.** The host is bound to `41000 + rand() % 10000` (or the forced port) before matchmaking. STUN requests go out over its socket (an ENet intercept takes the answers), so the port the service passes on is the one P2P then uses. That is what makes hole punching work.
+
+**Matchmaking worker.** Name lookups, the TLS handshake and waiting for messages run on a second thread, one priority below the engine. It takes the lock only for short moments. `slippi_mm_tick` starts it and takes its result; cancelling sets a flag that every wait looks at.
 
 **Threading.** All client state sits behind one lock. By default a network thread runs `enet_host_service(host, 0)` every `net_thread_interval_us`:
 - default 2000 µs;
@@ -49,16 +55,14 @@ Why a thread and not a blocking `poll()`: soc:U is a single IPC session. A block
 ## Wire behaviour (checked against Dolphin's source)
 
 ### Matchmaking
-- Transport and target:
-  - ENet over UDP to `mm_host:mm_port` (default `mm.slippi.gg:43113`);
-  - 3 channels;
-  - one JSON text per reliable packet on channel 0.
-- `create-ticket`:
-  - `user{uid, playKey, connectCode, displayName}`;
-  - `search{mode: 2, connectCode: [bytes]}`;
-  - `appVersion`;
-  - `ipAddressLan "a.b.c.d:port"`.
-- Keys are sorted with no whitespace, like `nlohmann::json::dump()`.
+Slippi 3.7.0 (2026-11-17) replaced the ENet service at `mm.slippi.gg:43113`, which no longer answers. `protocol_notes.md` describes the old one.
+
+- JSON text messages over a WebSocket over TLS: `mm_url`, default `wss://matchmaking.slippi.gg/v1/queue`. The chain and the server's name are checked. Certificate dates are not, because 3DS clocks are often wrong.
+- STUN first (`stun_servers`): two answers with the same address and port mean `natType` `cone`, different ones `symmetric`, fewer `unknown`. A keepalive goes out every 15 s while queued. No answer is not fatal.
+- Client to server:
+  - `join`: `user{uid, playKey, connectCode, displayName}`, `search{mode: 2, connectCode: [bytes]}`, `appVersion`, `port` (the one STUN saw, else the local one), `ipAddressLan "a.b.c.d:port"`, `candidates[{ip, port, type: srflx|host}]`, `natType`;
+  - `ping`, `cancel`, `resume{ticketId, token}`.
+- Server to client: `joined{ticketId, token}`, `status{secondsInQueue}`, `match`, `error{error, latestVersion}`.
 - `search.connectCode` holds the bytes the game's name-entry screen hands to Dolphin: full-width Shift-JIS.
   - `Ａ`..`Ｚ` = 0x8260+, `０`..`９` = 0x824F+, `＃` = 0x8194.
   - Example: `ABCD#123` becomes 16 bytes.
@@ -67,21 +71,28 @@ Why a thread and not a blocking `poll()`: soc:U is a single IPC session. A block
   - `lan_ip=` if forced;
   - else the UDP-connect trick toward the MM server;
   - else `gethostid()` on the 3DS.
-- The response handling follows `handleMatchmaking`:
-  - `create-ticket-resp` / `get-ticket-resp`, with `error` and `latestVersion` logged;
+- The `match` message is read as `handleMatchmaking` does:
   - `players[]`, `isLocalPlayer`, `port`, `isHost`, `stages`, `items`, `matchId`.
 - Remote address choice: the remote's `ipAddressLan` if both external IPs match, otherwise its `ipAddress`.
 - Timeouts:
-  - MM connect 10 s;
-  - create-ticket reply 5 s;
+  - connect 5 s, handshake 10 s, three attempts;
+  - `joined` 5 s;
+  - a ping after 5 s of silence, the connection given up after 15 s; then `resume` for up to 15 s;
   - P2P connect 8 s, after which it re-tickets with a new port (`mm_retries`, default forever, like Dolphin Direct).
+
+### Changed in 3.7.0
+- Pads are 9 bytes. A 3.6.4 client cannot play a 3.7.0 one, and packets carry no version.
+- The frame seed is hashed. When a player starts a Peach down-B, Luigi side-B or Game & Watch side-B, it also takes random bits from the other player's pad for that frame (`port/include/slippi_seed.h`).
+- Castle and Kongo Jungle statics are reset at stage start (`rules.md`).
+- ENet's packet throttle no longer slows a poor link: deceleration is 0.
+- `0x87` (input suggestion) and `0x88` (player drop) are ignored; a lockstep 1v1 needs neither.
 
 ### P2P
 All SFML-style big-endian.
 
 | ID | Layout | ENet |
 |---|---|---|
-| 0x80 pad | `s32 frame, u8 port, s32 checksum_frame, u32 checksum, N×8 pads newest first` | unsequenced, ch 1 |
+| 0x80 pad | `s32 frame, u8 port, s32 checksum_frame, u32 checksum, N×9 pads newest first: 8 bytes of inputs, 1 of the sender's random bits` | unsequenced, ch 1 |
 | 0x81 ack | `s32 frame, u8 port` (only when the pad packet added frames) | unsequenced, ch 2 |
 | 0x82 selections | `char, color, char_sel, player_idx, u16 stage, stage_sel, u32 rng_offset, team, alt_stage_mode` | reliable, ch 0 |
 | 0x84 chat | `s32 id, u8 port` | reliable, ch 0 |
@@ -108,7 +119,7 @@ This mirrors `CEXISlippi::handleOnlineInputs` / `shouldSkipOnlineFrame` for a pe
 |---|---|---|
 | `2` SKIP | Remote pad for `frame` not here yet | Nothing new is queued. Un-acked pads are re-sent (`SendSlippiPad(nullptr)`). After 420 consecutive skips the peer is force-disconnected and the call returns `3`. |
 | `2` SKIP | Time sync: frame % 30 == 0, frame ≤ 120, and we are more than 10 ms ahead | Skip `(offset - 10000) / 16683 + 1` frames, at most 5. |
-| `1` OK | Otherwise | Queue the local pad tagged `frame + delay`; at frame 1 also queue zero pads for 1..delay, one packet each (`handleSendInputs`). Send, then copy out the remote pad (8 wire bytes + 4 zero bytes). |
+| `1` OK | Otherwise | Queue the local pad tagged `frame + delay`; at frame 1 also queue zero pads for 1..delay, one packet each (`handleSendInputs`). Send, then copy out the remote pad (9 wire bytes + 3 zero bytes). |
 
 - The header checksum is `(finalized_frame, checksum)`. With `send_checksum=0` it is `0/0`, and the PC never checks (frame ≤ 84).
 - At frame 1, before anything is queued, `StartSlippiGame` runs automatically. It clears the local queue, acks and timing, and the selections. `mp_platform_slippi_net_new_game` does the same explicitly.
@@ -158,7 +169,7 @@ The native API in `port/3ds/slippi/slippi_net.h` is richer: info strings, stats,
 
 ## Files on the SD card
 
-`sdmc:/3ds/melee/slippi/user.json`: the Slippi Launcher's file. The fields read are `uid`, `playKey`, `connectCode`, `displayName` and `latestVersion`. The play key is only ever sent inside the create-ticket to the configured MM server, and it is never logged; only its length is.
+`sdmc:/3ds/melee/slippi/user.json`: the Slippi Launcher's file. The fields read are `uid`, `playKey`, `connectCode`, `displayName` and `latestVersion`. The play key is only ever sent inside the `join` to the configured MM server, and it is never logged; only its length is.
 
 `sdmc:/3ds/melee/slippi/config.ini`: `key=value`. A comment line starts with `#` or `;` at column 0, because connect codes contain `#`.
 
@@ -166,10 +177,12 @@ The native API in `port/3ds/slippi/slippi_net.h` is richer: info strings, stats,
 |---|---|---|
 | `opponent` | – | Opponent connect code used when the caller passes none |
 | `delay` | 2 | Input delay frames (1..15), returned in the match block trailer |
-| `mm_host` / `mm_port` | `mm.slippi.gg` / 43113 | Matchmaking server. Tests use `127.0.0.1`. |
+| `mm_url` | `wss://matchmaking.slippi.gg/v1/queue` | Matchmaking service. Tests use `ws://127.0.0.1:...`. |
+| `stun_servers` | Google, Cloudflare, Twilio | `host:port,...`, or `off` |
+| `test_tls_ca` | none | Tests: a PEM file in this folder with one more trusted root. Ignored for `slippi.gg`. |
 | `local_port` | 0 | Force the local UDP port (0 = 41000..50999 random) |
 | `lan_ip` | – | Force the `ipAddressLan` IP |
-| `app_version` | `3.6.4` | `appVersion` sent in create-ticket (Ishiiruka's netplay version) |
+| `app_version` | `3.7.0` | `appVersion` sent in `join` (Ishiiruka's netplay version) |
 | `code_encoding` | `fullwidth` | `ascii` sends the code bytes as typed |
 | `send_checksum` | 1 | 0: pad header checksum 0/0 (PC never checks for desyncs) |
 | `net_thread`, `net_thread_core`, `net_thread_interval_us` | 1, -2, 2000 | Network thread |
@@ -179,7 +192,7 @@ The native API in `port/3ds/slippi/slippi_net.h` is richer: info strings, stats,
 | `log_packets` | 0 | Per-packet logging |
 | `test_drop_pct` | 0 | Tests: drop this share of outgoing pad packets |
 | `selftest`, `selftest_frames`, `selftest_character`, `selftest_exit` | 0, 600, 2, 0 | Boot self-test |
-| `selftest_allow_real_mm` | 0 | The self-test refuses `mm.slippi.gg` unless this is 1 |
+| `selftest_allow_real_mm` | 0 | The self-test refuses `slippi.gg` unless this is 1 |
 
 When the folder or `config.ini` is missing, boot is unchanged: `slippi_selftest_requested()` returns 0, and nothing initialises sockets until the engine calls `start`.
 
@@ -193,7 +206,7 @@ python tools/build_game.py --smoke --boot --render-worker --async-presentation -
 python tools/slippi/net_test.py azahar dist/3ds/melee/melee-development.3dsx
 ```
 
-`net_test.py` writes dummy profiles and runs the fake MM on UDP 43113. Logs go to `build/slippi-tests/<mode>/`. In the `azahar` mode:
+`net_test.py` writes dummy profiles and runs the fake MM on TCP 43113, with STUN on UDP 43113 and 43114 (`--tls` for `wss://`). Logs go to `build/slippi-tests/<mode>/`. In the `azahar` mode:
 - the profile goes into the private emulator's SD (`build/azahar/net/user/sdmc/3ds/melee/slippi/`);
 - the emulator boots the dev build, and the self-test runs before the game files check;
 - the result comes from `game.log` (`[slippi] selftest: PASS`).
@@ -205,15 +218,15 @@ Fake peer (`slippi_fake_peer.exe`):
 - Dolphin's time-sync halts, the 7 s stall disconnect, and finalized-frame checksums;
 - every received pad is verified against `slippi_testpattern.h`.
 
-Fake MM (`slippi_fake_mm.exe`):
-- logs each create-ticket field, with the playKey redacted;
+Fake MM (`fake_mm.py`):
+- logs each `join` field, with the playKey redacted;
 - pairs two tickets that search for each other;
 - port 1 / `isHost` goes to the first ticket (`--second-is-host` flips this);
 - `--error` and `--min-version` exercise the error paths.
 
 ## Results (2026-10-02)
 
-All runs used dummy credentials and the fake server on 127.0.0.1. Logs are in `build/slippi-tests/`.
+These runs predate Slippi 3.7.0 support (the old ENet service). All used dummy credentials and the fake server on 127.0.0.1. Logs are in `build/slippi-tests/`.
 
 | Run | Setup | Outcome |
 |---|---|---|
@@ -223,7 +236,7 @@ All runs used dummy credentials and the fake server on 127.0.0.1. Logs are in `b
 | `azahar` | Dev build in Azahar vs fake peer; fake peer is decider | PASS (see below) |
 | `azahar --second-is-host --drop 20 --delay-a 3 --frames 900` | 3DS is decider (player index 0) | PASS; 900/900 frames at 59.87 fps, 104 gaps recovered, 0 mismatches; the 3DS (lower index) resolved the duplicate connection |
 | Fake MM `--min-version 9.0.0` | Server rejects the version | Client fails cleanly with the server's error text |
-| `mm_host` left at default with `selftest=1` | Real server configured | Self-test refuses before any network traffic |
+| `mm_url` left at default with `selftest=1` | Real server configured | Self-test refuses before any network traffic |
 | Boot without `slippi/config.ini` | Normal boot | No `[slippi]` log lines; the game boots as before |
 
 Azahar run, `game.log` excerpt:
@@ -252,7 +265,7 @@ What the Azahar runs show:
 - **Symptom (hardware runs 5–7).** The first connection after boot hung or dropped. The PC got our selections and started its match; the 3DS never got the PC's selections, and logged no "late connection".
 - **Cause.** Matchmaking and P2P share one ENet host here. Dolphin instead opens its P2P host only after matchmaking. When the opponent hears "match found" first, it connects and sends its selections straight away. Our ENet accepts and acknowledges both, but `service_locked` dropped every non-MM event while status was SEARCHING.
 - **Fix.** Those events are queued (`early_event_keep`, `slippi_net.c`). `slippi_p2p_start` replays them once the opponent's address is known. The replay skips stale peers: disconnects, and connects for peers that are no longer connected.
-- **Tests.** `slippi_fake_mm --delay-first-ms N` holds the first ticket's reply. Use it via `online_game_test.py --mm-hold-first 3000 [--peer-wait 16 to hold the 3DS]` and `online_pair_test.py --mm-hold-first 3000`.
+- **Tests.** `fake_mm.py --delay-first-ms N` holds the first ticket's reply. Use it via `online_game_test.py --mm-hold-first 3000 [--peer-wait 16 to hold the 3DS]` and `online_pair_test.py --mm-hold-first 3000`.
 - **Logging.** Connection events before a match are logged as `net: event ...`.
 
 ## Slow links (hardware run 9, phone hotspot, 72-113 ms)
@@ -280,10 +293,10 @@ What the Azahar runs show:
 ## Open issues
 
 - **Real server acceptance.**
-  - `appVersion`: the server decides whether a version is too old (`get-ticket-resp.error` + `latestVersion`). Ishiiruka currently sends `3.6.4`; mainline sends `4.0.0-mainline-beta.19`. Set `app_version=` to whatever a current Slippi build sends. Run the first real test with a throwaway account.
+  - `appVersion`: the server decides whether a version is too old (`error` + `latestVersion`). A new number alone is not enough: a Slippi release can change the pads or the game's random seed, and then the two games desync.
   - Connect-code encoding: the full-width encoding matches what Slippi's name-entry ASM sends. The server presumably also accepts ASCII, since Melee Unlocked's native path sends `utf8_to_shiftjis` of ASCII. `code_encoding=ascii` is the fallback.
   - The `isHost` / port-1 assignment comes from the private server. Every rule here follows `isHost` exactly as Dolphin does.
-  - The reverted websocket matchmaking in slippi-rust-extensions (`ecc10ff`) shows that the MM protocol may change: STUN, websocket. This client speaks the current ENet/JSON protocol only.
+  - The 3.7.0 service was read from Slippi's own client and tested against `fake_mm.py`.
 - **NAT on 3DS Wi-Fi.**
   - Hole punching depends on the router keeping the same external port for our UDP socket, the one the MM server observed. That is endpoint-independent mapping, as in Dolphin.
   - Symmetric NAT / CGNAT on either side fails just like it does for two Dolphins; there is no relay.

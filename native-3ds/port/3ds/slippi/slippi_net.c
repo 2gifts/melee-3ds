@@ -40,7 +40,6 @@ int slippi_create_host(void)
         memset(&addr, 0, sizeof(addr));
         addr.host = ENET_HOST_ANY;
         addr.port = g->host_port;
-        /* Dolphin: MM host (1 peer) then P2P host (10 peers) on the same port; one host here. */
         g->host = enet_host_create(&addr, 10, 3, 0, 0);
     }
     if (!g->host) { sp_log("cannot create an ENet host"); return -1; }
@@ -49,9 +48,10 @@ int slippi_create_host(void)
 }
 
 /* Dolphin creates its P2P host only after matchmaking, so an opponent that
- * hears about the match first gets no answer and retries. Here one ENet host
- * serves matchmaking and P2P, so ENet accepts that connection and its
- * selections at once; they are held until the match reply arrives. */
+ * hears about the match first gets no answer and retries. Here the host is
+ * there from the start (STUN runs over its socket), so ENet accepts that
+ * connection and its selections at once; they are held until the match
+ * message arrives. */
 #define EARLY_EVENTS 32
 static ENetEvent early[EARLY_EVENTS];
 static int early_count;
@@ -107,7 +107,6 @@ void slippi_destroy_host(void)
     enet_host_flush(g->host);
     enet_host_destroy(g->host);
     g->host = NULL;
-    g->mm_peer = NULL;
     g->primary = NULL;
     memset(g->conns, 0, sizeof(g->conns));
 }
@@ -117,7 +116,8 @@ static void service_locked(void)
 {
     slippi_state *g = &g_slippi;
     if (!g->initialized) return;
-    if (g->mm_state == MM_RESOLVE) slippi_mm_tick();
+    if (g->mm_resolving) return;
+    if (g->mm_state == MM_START) slippi_mm_tick();
     if (!g->host) return;
     ENetEvent ev;
     for (int i = 0; i < 64; ++i) {
@@ -128,12 +128,11 @@ static void service_locked(void)
         }
         /* Connection events, and anything before the match: rare, and the
          * evidence when a first connection goes wrong. */
-        if (g->status != SLIPPI_STATUS_CONNECTED && !(ev.type == ENET_EVENT_TYPE_RECEIVE && ev.peer == g->mm_peer))
-            sp_log("net: event %d slot %d port %u connectID %u status %d mm %d len %u", ev.type, ev.peer ? (int)(ev.peer - g->host->peers) : -1,
-                   ev.peer ? ev.peer->address.port : 0, ev.peer ? (unsigned)ev.peer->connectID : 0, g->status, ev.peer && ev.peer == g->mm_peer,
+        if (g->status != SLIPPI_STATUS_CONNECTED)
+            sp_log("net: event %d slot %d port %u connectID %u status %d len %u", ev.type, ev.peer ? (int)(ev.peer - g->host->peers) : -1,
+                   ev.peer ? ev.peer->address.port : 0, ev.peer ? (unsigned)ev.peer->connectID : 0, g->status,
                    ev.type == ENET_EVENT_TYPE_RECEIVE ? (unsigned)ev.packet->dataLength : 0);
-        if (ev.peer && ev.peer == g->mm_peer) slippi_mm_service_event(&ev);
-        else if (g->status == SLIPPI_STATUS_CONNECTING || g->status == SLIPPI_STATUS_CONNECTED) slippi_p2p_event(&ev);
+        if (g->status == SLIPPI_STATUS_CONNECTING || g->status == SLIPPI_STATUS_CONNECTED) slippi_p2p_event(&ev);
         else if (g->status == SLIPPI_STATUS_SEARCHING && ev.peer) early_event_keep(&ev);
         else if (ev.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(ev.packet);
         if (!g->host) return;
@@ -187,7 +186,7 @@ int slippi_init(void)
     }
     g->initialized = 1;
     g->status = SLIPPI_STATUS_IDLE;
-    sp_log("ready: mm %s:%d, appVersion %s, delay %d, thread %d", g->cfg.mm_host, g->cfg.mm_port, g->cfg.app_version, g->cfg.delay,
+    sp_log("ready: mm %s, appVersion %s, delay %d, thread %d", g->cfg.mm_url, g->cfg.app_version, g->cfg.delay,
            g->cfg.net_thread);
     int start_thread = g->cfg.net_thread && !thread_running;
     int core = g->cfg.net_thread_core;
@@ -206,12 +205,13 @@ void slippi_shutdown(void)
     if (!lock_ready) return;
     sp_lock();
     int was = g->initialized;
+    slippi_mm_close();
     if (was && g->host) {
         slippi_p2p_disconnect();
-        slippi_mm_close();
         enet_host_flush(g->host);
     }
     sp_unlock();
+    slippi_mm_join();
     if (thread_running) {
         thread_stop = 1;
         sp_thread_join();

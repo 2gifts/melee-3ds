@@ -38,6 +38,9 @@
 #define SOMAXCONN 8
 #endif
 
+/* libctru (soc_common.c): a soc:U error number to a negative errno. */
+extern int _net_convert_error (int sock_retval);
+
 static enet_uint32 timeBase = 0;
 
 int
@@ -242,6 +245,10 @@ enet_socket_get_option (ENetSocket socket, ENetSocketOption option, int * value)
         case ENET_SOCKOPT_ERROR:
             len = sizeof (int);
             result = getsockopt (socket, SOL_SOCKET, SO_ERROR, value, & len);
+            /* soc:U gives its own error number, negative; libctru converts
+             * the results of calls but not this value. */
+            if (result != -1 && * value < 0)
+              * value = - _net_convert_error (* value);
             break;
 
         default:

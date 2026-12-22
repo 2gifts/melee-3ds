@@ -14,19 +14,19 @@
 #define SLIPPI_MSG_CHAT 0x84
 #define SLIPPI_MSG_COMPLETE_STEP 0x85
 #define SLIPPI_MSG_SYNCED_STATE 0x86
-#define SLIPPI_PAD_DATA_SIZE 8
+#define SLIPPI_MSG_INPUT_SUGGESTION 0x87
+#define SLIPPI_MSG_PLAYER_DROP 0x88
+#define SLIPPI_PAD_DATA_SIZE 9           /* 8 of inputs, then the sender's random bits (3.7.0) */
 #define SLIPPI_PAD_HEADER 14
 #define SLIPPI_MAX_PAD_FRAMES_IN 128     /* receiver rejects inputs_to_copy > 128 */
 #define SLIPPI_LOCAL_BACKLOG 128         /* sender keeps frames >= newest - 128 */
 #define SLIPPI_LOCKSTEP_INTERVAL 30      /* time-offset sample ring */
 #define SLIPPI_FRAME_US 16683
 #define SLIPPI_CHAT_DISABLED 0x10
-#define SLIPPI_MM_PORT_DEFAULT 43113
-#define SLIPPI_MM_HOST_PROD "mm.slippi.gg"
-#define SLIPPI_APP_VERSION_DEFAULT "3.6.4"  /* Ishiiruka netplay SLIPPI_REV_STR */
+#define SLIPPI_MM_URL_PROD "wss://matchmaking.slippi.gg/v1/queue"
+#define SLIPPI_STUN_SERVERS "stun.l.google.com:19302,stun1.l.google.com:19302,stun.cloudflare.com:3478,global.stun.twilio.com:3478"
+#define SLIPPI_APP_VERSION_DEFAULT "3.7.0"  /* Ishiiruka netplay SLIPPI_REV_STR */
 #define SLIPPI_P2P_TIMEOUT_MS 8000
-#define SLIPPI_MM_CONNECT_TIMEOUT_MS 10000  /* Dolphin: 20 x 500 ms service */
-#define SLIPPI_MM_CREATE_TIMEOUT_MS 5000
 
 #define REMOTE_RING 512
 #define LOCAL_RING 256
@@ -45,8 +45,9 @@ typedef struct {
 typedef struct {
     char opponent[32];
     int delay;
-    char mm_host[128];
-    int mm_port;
+    char mm_url[192];         /* wss://host[:port]/path; ws:// for local tests */
+    char stun_servers[192];   /* host:port,... or "off" */
+    char test_tls_ca[64];     /* tests: one more trusted root (PEM file in this folder), never for slippi.gg */
     int local_port;           /* 0 = random 41000..50999 like Dolphin */
     char lan_ip[32];          /* forced LAN IP (Dolphin Slippi.LanIP) */
     char app_version[32];
@@ -87,7 +88,7 @@ typedef struct {
 } slippi_conn;
 
 enum mm_state {
-    MM_NONE = 0, MM_RESOLVE, MM_CONNECT, MM_WAIT_CREATE, MM_SEARCH, MM_DONE, MM_ERROR
+    MM_NONE = 0, MM_START, MM_RUNNING, MM_DONE, MM_ERROR
 };
 
 typedef struct {
@@ -121,13 +122,11 @@ typedef struct {
     int search_code_len;
     int retries;
 
-    /* ENet: one host for matchmaking and then P2P (same local port) */
+    /* ENet: the P2P host, bound before matchmaking (STUN runs over its socket) */
     ENetHost *host;
     uint16_t host_port;
-    ENetPeer *mm_peer;
-    ENetAddress mm_addr;
     int mm_state;
-    uint64_t mm_deadline_us;
+    int mm_resolving;           /* the matchmaking worker is in a name lookup */
     uint64_t mm_last_log_us;
 
     slippi_match match;
@@ -184,9 +183,9 @@ void slippi_format_ip(uint32_t host, char *out, int len);
 
 /* mm.c */
 void slippi_mm_start(void);
-void slippi_mm_service_event(ENetEvent *ev);
 void slippi_mm_tick(void);
-void slippi_mm_close(void);
+void slippi_mm_close(void);     /* calls a session off; does not wait */
+void slippi_mm_join(void);      /* waits for it; lock not held */
 
 /* p2p.c */
 void slippi_p2p_start(void);
@@ -209,7 +208,7 @@ void slippi_set_status(int status);
 int slippi_create_host(void);
 void slippi_destroy_host(void);
 /* P2P events that arrive while this side still waits for the mm server's
- * match reply (one host serves both; the opponent can hear first). */
+ * match message (the opponent can hear first). */
 void slippi_early_events_replay(void);
 void slippi_early_events_clear(void);
 
@@ -230,5 +229,6 @@ int slippi_net_remote_checksum(int *unused);
 int slippi_net_remote_checksum_frame(void);
 unsigned slippi_net_remote_checksum_value(void);
 int slippi_net_ping_ms(void);
+int slippi_net_random_byte(void);
 
 #endif
