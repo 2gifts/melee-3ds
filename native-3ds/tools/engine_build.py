@@ -93,9 +93,10 @@ def compile_engine(jobs=6,sanitize=False,output_directory=None,clamped_shade=Fal
     sources = [p for p in sources if p.name != 'be_probe.c']
     headers = b''.join(p.read_bytes() for base in ('port/include','port/engine','build/compat')
                       for p in sorted((ROOT/base).rglob('*.h')))
-    # The companion screen's wire schema is shared with the native SDK side.
+    # The companion screen's wire schemas are shared with the native SDK side.
     # Schema edits must invalidate BE8 objects as well as native UI objects.
-    headers += (ROOT/'port/3ds/bottom_state.h').read_bytes()
+    for name in ('bottom_state.h','name_entry_state.h'):
+        headers += (ROOT/'port/3ds'/name).read_bytes()
     encoding=(ROOT/'tools/engine_encoding.py').read_bytes()
     def compile_one(src):
         from engine_overlays import adapt
