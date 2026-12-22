@@ -1133,6 +1133,15 @@ static void renderer_begin(void)
         else C3D_RenderTargetSetOutput(mono_target,GFX_TOP,GFX_LEFT,OUTPUT_FLAGS);
     }
     target=stereo_active?stereo_target:mono_target;
+    /* A pause picture with the slider down draws both eyes but keeps the
+     * last frame on screen, which would otherwise jump to the left eye
+     * (pause_shot.c). Shown again once 3D stays on without it (slider up). */
+    {extern unsigned mp_native_shot_hidden(void);static unsigned hidden,shown;
+     if(!stereo_active)hidden=0;
+     else if(mp_native_shot_hidden()){shown=0;
+        if(!hidden){hidden=1;C3D_RenderTargetDetachOutput(eye_output[0]);C3D_RenderTargetDetachOutput(eye_output[1]);gfxSet3D(false);}}
+     else if(hidden&&++shown>=3){hidden=0;gfxSet3D(true);
+        C3D_RenderTargetSetOutput(eye_output[0],GFX_TOP,GFX_LEFT,OUTPUT_FLAGS);C3D_RenderTargetSetOutput(eye_output[1],GFX_TOP,GFX_RIGHT,OUTPUT_FLAGS);}}
     if(stereo_active){stereo_shift_valid=0;stereo_shift(0,0);}
     /* Context bindings outlive a GPU frame. Drop them before compacting or
      * freeing cache objects, including when the next draw is untextured. */
@@ -1830,4 +1839,14 @@ clear:
     }
 }
 void mp_renderer_counts(unsigned*v,unsigned*d){*v=render_vertex_count;*d=draw_count;}
+/* Pause pictures (pause_shot.c): one eye of the last frame drawn in 3D, as
+ * 400x240 RGBA8 readback words (efb_rgb565.h's layout) in linear memory.
+ * Call between frames, inside FrameBegin/FrameEnd; 0 if it was not 3D.
+ * The copy is only queued: read it after another FrameBegin has waited for
+ * it, and invalidate the cache again then. */
+unsigned mp_renderer_read_eye(unsigned eye,u32*out){
+    if(!stereo_active||!stereo_target||eye>1)return 0;
+    C3D_SyncDisplayTransfer((u32*)stereo_target->frameBuf.colorBuf+eye*240*400,GX_BUFFER_DIM(240,400),out,GX_BUFFER_DIM(240,400),0);
+    GSPGPU_InvalidateDataCache(out,240*400*4);return 1;
+}
 void mp_renderer_exit(void){C3D_Fini();for(unsigned i=0;i<EFB_SLOTS;++i)if(efb_textures[i].texture.tex.data)C3D_TexDelete(&efb_textures[i].texture.tex);if(efb_capture.data)C3D_TexDelete(&efb_capture);for(unsigned i=0;i<NATIVE_GEOMETRY_ENTRIES;++i)native_geometry_free(&native_geometry[i]);for(unsigned i=0;i<texture_count;++i)C3D_TexDelete(&textures[i].tex);linearFree(efb_pixels);linearFree(indices);linearFree(vertices);linearFree(layer_uv);linearFree(tm_uv);shaderProgramFree(&point_program);shaderProgramFree(&program);shaderProgramFree(&dual_program);shaderProgramFree(&stereo_program);shaderProgramFree(&stereo_point_program);shaderProgramFree(&stereo_dual_program);DVLB_Free(dvlb);DVLB_Free(dual_dvlb);DVLB_Free(stereo_dvlb);DVLB_Free(stereo_dual_dvlb);for(unsigned i=0;i<6;++i)shaderProgramFree(&clamped_program[i]);for(unsigned i=0;i<4;++i)DVLB_Free(clamped_dvlb[i]);}

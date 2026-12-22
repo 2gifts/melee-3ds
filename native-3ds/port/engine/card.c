@@ -16,8 +16,9 @@
  * enabled again: callers count pending operations after the call returns.
  * Melee's card manager reopens and closes the file for every sector, so
  * written files persist 0.3 s after the last card access instead of on
- * each close (the whole 11-block save is then written once). Slot B has no
- * card. */
+ * each close (the whole 11-block save is then written once). A new file
+ * waits for its data the same way, so an empty one never reaches the SD
+ * card. Slot B has no card. */
 #define CARD_SECTOR 8192u
 #define CARD_MEGABITS 16
 #define CARD_BLOCKS (CARD_MEGABITS * 1024u * 1024u / 8u / CARD_SECTOR)
@@ -415,11 +416,8 @@ s32 CARDCreateAsync(s32 chan, const char* fileName, u32 size, CARDFileInfo* file
             start = entry(i)->startBlock + entry(i)->length;
     d->startBlock = start;
     d->length = blocks;
-    r = persist(n);
-    if (r < 0) {
-        release(n);
-        return r;
-    }
+    files[n].dirty = 1;
+    touch();
     if (fileInfo)
         fill_info(chan, n, fileInfo);
     OSReport("Card: created %.32s (%u blocks)\n", fileName, blocks);

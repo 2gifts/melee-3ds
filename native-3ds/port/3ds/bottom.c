@@ -54,6 +54,9 @@ void mp_native_bottom_frame(unsigned fps,unsigned expanded,unsigned rate,unsigne
     if(mp_test_bottom_disabled)return;
     if(mp_test_bottom_touch){x=mp_test_bottom_touch&65535;y=mp_test_bottom_touch>>16;touch=1;mp_test_bottom_touch=0;}
 #endif
+    /* SHOOT: a picture from the pause screen (pause_shot.c). */
+    {extern unsigned mp_native_shot_button(void),mp_native_shot_touch(unsigned,unsigned);static unsigned shoot;
+     if(touch&&!guide&&mp_native_shot_touch(x,y))touch=0;if(mp_native_shot_button()!=shoot){shoot=mp_native_shot_button();dirty=1;}}
     /* The open CONTROLS page: tabs, button customization, tap jump. */
     if(touch&&guide&&mp_bottom_guide_touch(x,y)){dirty=1;touch=0;}
     if(touch){switch(mp_bottom_hit(x,y)){

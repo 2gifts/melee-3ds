@@ -180,6 +180,7 @@ void mp_native_frame_render(void)
     /* The renderer is idle here: End has acknowledged every queued job. */
     if(mp_test_capture){capture_frame();mp_test_capture=0;}
 #endif
+    {extern void mp_native_shot_frame_end(void);mp_native_shot_frame_end();} /* pause pictures (pause_shot.c) */
     previous_tick=mp_native_ticks();mp_renderer_begin();
 }
 /* Engine side of a GX frame boundary: input, system services, display and
@@ -251,6 +252,7 @@ void mp_native_frame_main(void)
 #ifdef MP_SMOKE_TEST
     if(mp_test_stereo_slider<=1000)depth=mp_test_stereo_slider;
 #endif
+    {extern unsigned mp_native_shot_depth(unsigned);depth=mp_native_shot_depth(depth);} /* a picture is always 3D */
     /* Flat menus use one render view even when the slider is raised. */
     if(!mp_game_stereo_scene())depth=0;
     __atomic_store_n(&mp_native_stereo_request,depth,__ATOMIC_RELAXED);
@@ -445,6 +447,7 @@ cleanup:
 #ifdef MP_RENDER_WORKER
     mp_render_worker_stop();
 #endif
+    {extern void mp_native_shot_exit(void);mp_native_shot_exit();} /* a picture still being saved */
     mp_native_cpu_exit();
     {extern void mp_native_audio_exit(void);mp_native_audio_exit();}
     {extern void mp_native_files_exit(void);mp_native_files_exit();}
