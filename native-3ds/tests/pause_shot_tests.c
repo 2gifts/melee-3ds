@@ -20,6 +20,40 @@ static unsigned run_prepare(MPShot* s)
     }
     return mp_shot_paused_frame(s, 0);
 }
+/* The game stays paused from the press until the memory card copy is done. */
+static void hold_tests(void)
+{
+    MPShot s = {0};
+    unsigned actions;
+    assert(!mp_shot_holds_pause(&s));
+    mp_shot_paused_frame(&s, 0);
+    assert(!mp_shot_holds_pause(&s)); /* paused, no picture: Start works */
+    assert(run_prepare(&s) == MP_SHOT_MARK && mp_shot_holds_pause(&s));
+    mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0);
+    assert(mp_shot_holds_pause(&s));
+    mp_shot_tick(&s, 1, MP_SHOT_CAPTURED, 0);
+    assert(s.state == MP_SHOT_SAVE && mp_shot_holds_pause(&s));
+    for (unsigned i = 0; i < 1000; ++i) mp_shot_tick(&s, 1, MP_SHOT_CAPTURED, 0);
+    assert(mp_shot_holds_pause(&s)); /* however long the copy takes */
+    mp_shot_saved(&s);
+    assert(!mp_shot_holds_pause(&s));
+    /* While settling; quitting the match then lets go. */
+    mp_shot_paused_frame(&s, 1);
+    assert(s.state == MP_SHOT_PREPARE && mp_shot_holds_pause(&s));
+    mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0);
+    assert(!mp_shot_holds_pause(&s));
+    /* A failed capture, or one that never reports, lets go too. */
+    assert(run_prepare(&s) == MP_SHOT_MARK);
+    mp_shot_tick(&s, 1, MP_SHOT_FAILED, 0);
+    assert(!mp_shot_holds_pause(&s));
+    assert(run_prepare(&s) == MP_SHOT_MARK);
+    for (unsigned i = 0; i < MP_SHOT_TIMEOUT; ++i) mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0);
+    assert(!mp_shot_holds_pause(&s));
+    /* Camera Mode freezes the match itself. */
+    mp_shot_camera_frame(&s, &actions);
+    assert(mp_shot_busy(&s) && !mp_shot_holds_pause(&s));
+    puts("Pause shot: the game stays paused until the picture is saved, dropped or failed");
+}
 static void state_tests(void)
 {
     MPShot s = {0};
@@ -48,7 +82,7 @@ static void state_tests(void)
     for (unsigned i = 0; i < 8; ++i) assert(mp_shot_paused_frame(&s, 0) == 0); /* marked once */
     assert(mp_shot_tick(&s, 1, MP_SHOT_FAILED, 0) == (MP_SHOT_END | MP_SHOT_RESTORE));
 
-    /* Unpaused before the mark: dropped, no sound, overlay not restored. */
+    /* The pause ended (match quit) before the mark: dropped, no sound, overlay not restored. */
     a = mp_shot_paused_frame(&s, 1);
     assert(a == (MP_SHOT_HIDE | MP_SHOT_BEGIN));
     a = mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0);
@@ -57,8 +91,8 @@ static void state_tests(void)
     mp_shot_paused_frame(&s, 1);
     assert(mp_shot_tick(&s, 0, MP_SHOT_PENDING, 1) == (MP_SHOT_END | MP_SHOT_TIMERS));
 
-    /* Unpaused after the mark: the picture is kept and the shutter plays,
-     * but the overlay stays hidden as unpausing left it. */
+    /* The pause ended after the mark: the picture is kept and the shutter plays,
+     * but the overlay stays hidden. */
     assert(run_prepare(&s) == MP_SHOT_MARK);
     assert(mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0) == 0);
     a = mp_shot_tick(&s, 0, MP_SHOT_CAPTURED, 0);
@@ -90,7 +124,7 @@ static void state_tests(void)
     mp_shot_tick(&s, 1, MP_SHOT_CAPTURED, 0);
     assert(mp_shot_camera_frame(&s, &actions) == 0 && !actions);
     mp_shot_saved(&s);
-    puts("Pause shot: settle, unpause before/after the mark, failure, timeout and Camera Mode paths");
+    puts("Pause shot: settle, pause ending before/after the mark, failure, timeout and Camera Mode paths");
 }
 
 /* ---- The SHOOT legend ---- */
@@ -404,6 +438,7 @@ static void image_tests(void)
 int main(void)
 {
     state_tests();
+    hold_tests();
     label_tests();
     mpo_tests();
     exif_tests();

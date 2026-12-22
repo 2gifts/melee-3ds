@@ -108,6 +108,9 @@ static u8 overlay(VsSceneController* c)
     return (c->start.x3_5 ? 1 : 0) | (c->start.x3_3 || shot_allowed(c, 1) ? 2 : 0) | (c->start.x3_1 ? 4 : 0);
 }
 
+/* Before the unpause check: 1 while a picture keeps the game paused. */
+int mp_pause_shot_holds_pause(void) { return mp_shot_holds_pause(&shot); }
+
 /* Each frame of the pause screen, after the unpause check. */
 void mp_pause_shot_paused(VsSceneController* c, int flag)
 {

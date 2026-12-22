@@ -7,12 +7,16 @@
  * MP_SHOT_SETTLE drawn frames (both display buffers then hold the clean
  * stereo picture) the next paused frame is marked for capture. Drawn frames
  * count, not game updates: 3D comes on between drawn frames, and a slow one
- * can follow several updates. A frame counts as
- * paused only if it is still paused after the unpause check, so an unpause
- * before the mark drops the picture: no sound, nothing saved, and the
- * overlay stays hidden as unpausing leaves it. A marked frame was paused, so
- * its picture is kept even if the match resumes meanwhile: the shutter
- * plays, and the overlay returns only if the game is still paused.
+ * can follow several updates.
+ *
+ * The game cannot be unpaused from the press until the memory card copy is
+ * written: compressing it stalls the game, which must not happen in live
+ * play (Camera Mode keeps the match frozen for the same reason). A press
+ * together with the unpause takes no picture, as the unpause comes first.
+ * The pause can still end by quitting the match. Before the mark that drops
+ * the picture: no sound, nothing saved, and the overlay stays hidden. A
+ * marked frame was paused, so its picture is kept: the shutter plays, and
+ * the overlay returns only if the game is still paused.
  *
  * Camera Mode: its photo is held for the same settle frames while 3D comes
  * on, then that frame is marked too. Camera Mode plays its own shutter,
@@ -40,6 +44,12 @@ typedef struct {
 } MPShot;
 
 static inline unsigned mp_shot_busy(const MPShot* s) { return s->state != MP_SHOT_IDLE; }
+
+/* The game must stay paused: a pause-screen picture is being taken or saved. */
+static inline unsigned mp_shot_holds_pause(const MPShot* s)
+{
+    return mp_shot_busy(s) && s->kind == MP_SHOT_KIND_PAUSE;
+}
 
 /* Each pause-screen frame that is still paused after the unpause check. */
 static inline unsigned mp_shot_paused_frame(MPShot* s, unsigned trigger)

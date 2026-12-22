@@ -15,10 +15,14 @@ FIXES = {
     'melee/gm/gmvs.c': [
         ('void gm_DoUnpauseChecksAndRoutine(VsSceneController* arg0, int arg1)\n{\n',
          'static void mp_vanilla_unpause_checks(VsSceneController* arg0, int arg1);\n'
-         '/* A frame that unpauses is no longer a pause-screen frame. */\n'
+         '/* A frame that unpauses is no longer a pause-screen frame. The game\n'
+         ' * stays paused until a picture is saved. */\n'
          'void gm_DoUnpauseChecksAndRoutine(VsSceneController* arg0, int arg1)\n{\n'
          '    extern void mp_pause_shot_paused(VsSceneController*, int);\n'
-         '    mp_vanilla_unpause_checks(arg0, arg1);\n'
+         '    extern int mp_pause_shot_holds_pause(void);\n'
+         '    if (!mp_pause_shot_holds_pause()) {\n'
+         '        mp_vanilla_unpause_checks(arg0, arg1);\n'
+         '    }\n'
          '    mp_pause_shot_paused(arg0, arg1);\n'
          '}\n'
          'static void mp_vanilla_unpause_checks(VsSceneController* arg0, int arg1)\n{\n', 1),
