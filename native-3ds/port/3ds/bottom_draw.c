@@ -631,7 +631,11 @@ static void slippi_code_page(void){
 unsigned mp_bottom_online_touch(unsigned x,unsigned y){
     const SlippiUiView* v=slippi_ui_view();
     if(y>=214)return 0;
-    if(v->page!=SLIPPI_PAGE_CODE&&v->page!=SLIPPI_PAGE_CHAT&&inside(x,y,SSS_FROZEN_X,SSS_FROZEN_Y,SSS_FROZEN_W,SSS_FROZEN_H)&&!slippi_online_css_drawn){slippi_ui_alt(1);return 1;}
+    /* The stage select, whatever v->page says: none of the CSS's buttons are shown. */
+    if(!slippi_online_css_drawn){
+        if(inside(x,y,SSS_FROZEN_X,SSS_FROZEN_Y,SSS_FROZEN_W,SSS_FROZEN_H))slippi_ui_alt(1);
+        return 1;
+    }
     if(v->page==SLIPPI_PAGE_CODE){
         int key=key_hit(slippi_ui_key_rects,SLIPPI_KEYS,x,y,0);
         if(key>=0){slippi_ui_type(key);return 1;}

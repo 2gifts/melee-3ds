@@ -76,6 +76,28 @@ static void slippi_code(void){
     for(int i=0;i<SLIPPI_KEYS;++i){const short* r=slippi_ui_key_rects[i];int rows=r[1]+r[3]>214?214-r[1]:r[3];assert(seen[i]==(unsigned)(r[2]*rows));}
     memset(v,0,sizeof(*v));
 }
+/* The online stage select: only the frozen Stadium row does anything,
+ * whatever page and phase the session is in; the CSS's buttons work again
+ * once the CSS is drawn. */
+static void slippi_stage(void){
+    extern SlippiUiView bottom_stub_slippi;extern int bottom_stub_typed,bottom_stub_suggestions,bottom_stub_alts,bottom_stub_others;
+    static const int pages[]={SLIPPI_PAGE_NONE,SLIPPI_PAGE_CSS,SLIPPI_PAGE_CODE,SLIPPI_PAGE_CHAT,SLIPPI_PAGE_SETTINGS};
+    MPBottomState s={0};s.mode=8;SlippiUiView* v=&bottom_stub_slippi;v->ready=v->chat_enabled=1;v->ckind=18;
+    for(unsigned page=0;page<sizeof(pages)/sizeof(*pages);++page)for(int phase=SLIPPI_PHASE_IDLE;phase<=SLIPPI_PHASE_ERROR;++phase){
+        v->page=SLIPPI_PAGE_CSS;v->phase=phase;s.scene=8;mp_bottom_draw(image.pixels,&s,60,0,0,0,0);
+        s.scene=9;v->page=pages[page];
+        if(page||phase)mp_bottom_draw(image.pixels,&s,60,0,0,0,0);else save("slippi-stage",&s,0,0);
+        assert(mp_bottom_online_active(&s));
+        for(unsigned y=0;y<240;++y)for(unsigned x=0;x<320;++x){
+            bottom_stub_typed=-1;bottom_stub_suggestions=bottom_stub_alts=bottom_stub_others=0;
+            assert(mp_bottom_online_touch(x,y)==(y<214));
+            assert(bottom_stub_typed<0&&!bottom_stub_suggestions&&!bottom_stub_others);
+            assert(bottom_stub_alts==(x>=8&&x<312&&y>=118&&y<158));}
+    }
+    s.scene=8;v->page=SLIPPI_PAGE_CSS;v->phase=SLIPPI_PHASE_CONNECTED;mp_bottom_draw(image.pixels,&s,60,0,0,0,0);
+    bottom_stub_others=0;assert(mp_bottom_online_touch(258,198)&&bottom_stub_others==1); /* DISCONNECT */
+    memset(v,0,sizeof(*v));
+}
 int main(void){
     unsigned char font[287*512];FILE* f=fopen("build/bottom-font.bin","rb");assert(f);assert(fread(font,1,sizeof(font),f)==sizeof(font));fclose(f);
     assert(mp_bottom_art_init(font,"assets/GALE01/files/MnSlChr.usd","assets/GALE01/files/IfAll.usd"));
@@ -100,6 +122,6 @@ int main(void){
     s.scene=4;s.stock_mode=0;save("training",&s,1,0);
     s.scene=2;s.stamina=1;save("stamina",&s,0,0);
     s.stamina=0;s.players[0].character=19;save("sheik",&s,0,0);
-    name_entry(font);name_entry_queue();slippi_code();
+    name_entry(font);name_entry_queue();slippi_code();slippi_stage();
     mp_bottom_art_exit();puts("Bottom layout bounds and touch targets passed");return 0;
 }

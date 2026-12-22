@@ -885,6 +885,7 @@ void mp_slippi_online_match_exit(void)
     }
     mp_slippi_record_online_end();
     mp_slippi_rules_set_online(-1, 0);
+    mp_slippi_rules_set_frozen_stadium(0);   /* offline Stadium transforms again */
     logf_("Slippi online: match exit after %d frames, %d waits for the opponent, desync %d\n", (int) on.frames,
           (int) on.waits, on.desync_shown);
     logf_("Slippi online: waited %d ms in total, longest %d ms\n", (int) on.wait_ms, (int) on.longest_wait_ms, 0);
