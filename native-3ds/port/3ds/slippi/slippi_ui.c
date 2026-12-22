@@ -14,10 +14,13 @@
  */
 #include "slippi_ui.h"
 #include "slippi_internal.h"
+#include "slippi_config_text.h"
 #include <3ds.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 /* port/3ds/slippi/slippi_bridge.c */
 int slippi_net_start(const char *opponent_code);
@@ -29,6 +32,7 @@ int slippi_net_remote_ready(void);
 int slippi_net_ping_ms(void);
 int slippi_net_remote_character(void);
 extern int mp_native_file_write_async(const char *path, const void *src, unsigned size);
+extern void mp_native_card_sync(void);
 extern void *mp_native_slippi_file_load(const char *path);
 extern unsigned mp_native_slippi_file_size(void);
 extern void mp_native_log(const char *);
@@ -223,6 +227,8 @@ static void stop(int phase)
 static void begin_search(const char *code)
 {
     copy(ui.target, sizeof ui.target, code);
+    /* slippi_net_start reads config.ini: let a setting just changed land. */
+    mp_native_card_sync();
     save_history(code);
     lock_ckind = ckind;
     lock_color = color;
@@ -417,28 +423,37 @@ static void load_settings(void)
     ui.chat_enabled = cfg.chat_enabled;
 }
 
+/* config.ini as this session last wrote it. Later changes start from here,
+ * not from the SD card: the writer thread may still have an earlier one. */
+static char *config_text;
+static size_t config_size;
+
+/* 0 if there is a config.ini that cannot be read now. */
+static int read_config(void)
+{
+    struct stat st;
+    if (config_text) return 1;
+    config_text = mp_native_slippi_file_load(CONFIG_PATH);
+    config_size = config_text ? mp_native_slippi_file_size() : 0;
+    if (config_text) return 1;
+    /* The loader fails for a missing or an empty file, too. */
+    return stat(CONFIG_PATH, &st) == 0 ? st.st_size == 0 : errno == ENOENT;
+}
+
 /* Rewrite config.ini with key=value replaced (or added), keeping the rest. */
 static void save_setting(const char *key, int value)
 {
-    char *text = mp_native_slippi_file_load(CONFIG_PATH);
-    unsigned size = text ? mp_native_slippi_file_size() : 0, i = 0;
-    char out[2048];
-    int n = 0, found = 0;
-    size_t klen = strlen(key);
-    while (i < size && n < (int) sizeof out - 64) {
-        unsigned start = i;
-        while (i < size && text[i] != '\n') i++;
-        if (i - start > klen && !strncmp(text + start, key, klen) && text[start + klen] == '=') {
-            n += snprintf(out + n, sizeof out - n, "%s=%d\n", key, value);
-            found = 1;
-        } else {
-            n += snprintf(out + n, sizeof out - n, "%.*s\n", (int) (i - start), text + start);
-        }
-        i++;
+    size_t size = 0;
+    char *text = read_config() ? slippi_config_text_set(config_text, config_size, key, value, &size) : NULL;
+    if (!text) {
+        /* Better this change lost than the player's file. */
+        mp_native_log("Slippi UI: config.ini unreadable or out of memory; setting not saved\n");
+        return;
     }
-    if (!found) n += snprintf(out + n, sizeof out - n, "%s=%d\n", key, value);
-    free(text);
-    mp_native_file_write_async(CONFIG_PATH, out, (unsigned) n);
+    free(config_text);
+    config_text = text;
+    config_size = size;
+    mp_native_file_write_async(CONFIG_PATH, text, (unsigned) size);
 }
 
 /* Sheik <-> Zelda on the Zelda icon (not while locked in). */
