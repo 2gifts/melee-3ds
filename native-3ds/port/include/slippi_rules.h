@@ -32,6 +32,7 @@ extern volatile unsigned mp_slippi_rules_mask;
 #define MP_SR_DYNAMICS       (1u << 15) /* FastForward/DynamicsFix, 8009e090 */
 #define MP_SR_LGL            (1u << 16) /* LGLExceededGameEnd (online only) */
 #define MP_SR_ONLINE_INIT    (1u << 17) /* InitOnlinePlay's held-A clear */
+#define MP_SR_STAGE_STATE    (1u << 18) /* Castle and Kongo Jungle statics (3.7.0) */
 
 static inline int mp_slippi_rule(unsigned bit)
 {

@@ -260,4 +260,28 @@ FIXES = {
          '    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n'
          '    mp_slippi_clear_image(&wrapper->desc);\n', 1),
     ],
+    # Slippi 3.7.0: two stages keep values in static data from one match to
+    # the next, so two games that played different matches before would differ.
+    'melee/gr/grcastle.c': [
+        _decl('#include "grcastle.h"\n'),
+        # 801cd37c, stage init: 804D45E0 and 804D45E4 as the disc has them.
+        ('void grCastle_801CD37C(void)\n{\n    PAD_STACK(4);\n',
+         'static f32 grCs_804D45E0;\nstatic u8 grCs_804D45E4;\n\n'
+         'void grCastle_801CD37C(void)\n{\n    PAD_STACK(4);\n'
+         '    if (mp_slippi_rule(MP_SR_STAGE_STATE)) {\n'
+         '        grCs_804D45E0 = 0.017453292f;\n'
+         '        grCs_804D45E4 = 1;\n'
+         '    }\n', 1),
+    ],
+    'melee/gr/grkongo.c': [
+        _decl('#include "grkongo.static.h"\n'),
+        # 801d69b0, the log bridge's init: each log's velocity.
+        ('        grKg_803E188C[i].unkC = grKg_803E188C[i].unk8;\n'
+         '        rot_x = grKg_803E188C[i].unkC;\n',
+         '        grKg_803E188C[i].unkC = grKg_803E188C[i].unk8;\n'
+         '        if (mp_slippi_rule(MP_SR_STAGE_STATE)) {\n'
+         '            grKg_803E188C[i].unk10 = 0.0f;\n'
+         '        }\n'
+         '        rot_x = grKg_803E188C[i].unkC;\n', 1),
+    ],
 }

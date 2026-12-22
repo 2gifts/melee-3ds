@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import emu  # noqa: E402
 from gdb_probe import packet, receive  # noqa: E402
-from net_test import OUT, TOOLS, USERS, start, write_profile  # noqa: E402
+from net_test import OUT, USERS, fake_mm, start, write_profile  # noqa: E402
 
 ROOT = emu.ROOT
 KEY_A = 1
@@ -87,7 +87,7 @@ def main():
     sym = symbols()
     keys = sym['mp_test_keys']
     dsx = (ROOT / 'dist/3ds/melee/melee-development.3dsx').resolve()
-    mm_cmd = [TOOLS / 'slippi_fake_mm.exe', '--port', args.mm_port]
+    mm_cmd = fake_mm(args)
     if args.mm_hold_first:
         mm_cmd += ['--delay-first-ms', args.mm_hold_first]
     mm = start(mm_cmd, out / 'fake_mm.log')

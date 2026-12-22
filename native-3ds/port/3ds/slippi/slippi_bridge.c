@@ -275,10 +275,18 @@ int slippi_net_send_inputs(int frame, int delay, int finalized_frame, unsigned c
     if (!queued) slippi_p2p_send_pads();
     if (remote_pad12_out) {
         slippi_remote_pad_locked(frame, remote_pad12_out);
-        memset(remote_pad12_out + 8, 0, 4);
+        memset(remote_pad12_out + SLIPPI_PAD_DATA_SIZE, 0, 12 - SLIPPI_PAD_DATA_SIZE);
     }
     sp_unlock();
     return 1;
+}
+
+/* The random bits for the next pad. The opponent must not be able to guess
+ * them, so not from sp_random. */
+int slippi_net_random_byte(void)
+{
+    unsigned char b;
+    return sp_secure_random(&b, 1) == 0 ? b : (int)(sp_random() >> 24);
 }
 
 int slippi_net_remote_checksum(int *unused) { (void)unused; return slippi_remote_checksum_frame(); }

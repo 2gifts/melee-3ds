@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(TOOLS))
 os.environ.setdefault('MP_TEST_ELF', str(ROOT / 'build/game-opt/melee.elf'))
 import emu  # noqa: E402
-from net_test import USERS, start, write_profile  # noqa: E402
+from net_test import USERS, fake_mm, start, write_profile  # noqa: E402
 
 OUT = ROOT / 'build/slippi-ui'
 PORT = 24689
@@ -117,8 +117,7 @@ def main():
                         str(files)], check=True, capture_output=True)
     (sd / 'game.log').unlink(missing_ok=True)
     if not args.no_peer:
-        procs['mm'] = start([TOOLS / '../build/slippi-tools/slippi_fake_mm.exe', '--port', args.mm_port],
-                            OUT / 'fake_mm.log')
+        procs['mm'] = start(fake_mm(args), OUT / 'fake_mm.log')
     proc = emu.launch(home, Path(args.dsx).resolve(), hidden=not args.show)
     for _ in range(600):
         try:

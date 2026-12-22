@@ -10,8 +10,8 @@ void slippi_config_defaults(slippi_config *cfg)
 {
     memset(cfg, 0, sizeof(*cfg));
     cfg->delay = 2;                       /* Dolphin Slippi.OnlineDelay default */
-    snprintf(cfg->mm_host, sizeof(cfg->mm_host), "%s", SLIPPI_MM_HOST_PROD);
-    cfg->mm_port = SLIPPI_MM_PORT_DEFAULT;
+    snprintf(cfg->mm_url, sizeof(cfg->mm_url), "%s", SLIPPI_MM_URL_PROD);
+    snprintf(cfg->stun_servers, sizeof(cfg->stun_servers), "%s", SLIPPI_STUN_SERVERS);
     snprintf(cfg->app_version, sizeof(cfg->app_version), "%s", SLIPPI_APP_VERSION_DEFAULT);
     cfg->code_fullwidth = 1;
     cfg->net_thread = 1;
@@ -56,8 +56,9 @@ int slippi_config_load(slippi_config *cfg, const char *path)
         int v = atoi(value);
         if (!strcmp(key, "opponent")) copy(cfg->opponent, sizeof(cfg->opponent), value);
         else if (!strcmp(key, "delay")) cfg->delay = v < 1 ? 1 : v > 15 ? 15 : v;
-        else if (!strcmp(key, "mm_host")) copy(cfg->mm_host, sizeof(cfg->mm_host), value);
-        else if (!strcmp(key, "mm_port")) cfg->mm_port = v;
+        else if (!strcmp(key, "mm_url")) copy(cfg->mm_url, sizeof(cfg->mm_url), value);
+        else if (!strcmp(key, "stun_servers")) copy(cfg->stun_servers, sizeof(cfg->stun_servers), value);
+        else if (!strcmp(key, "test_tls_ca")) copy(cfg->test_tls_ca, sizeof(cfg->test_tls_ca), value);
         else if (!strcmp(key, "local_port")) cfg->local_port = v;
         else if (!strcmp(key, "lan_ip")) copy(cfg->lan_ip, sizeof(cfg->lan_ip), value);
         else if (!strcmp(key, "app_version")) copy(cfg->app_version, sizeof(cfg->app_version), value);

@@ -1,5 +1,5 @@
-/* Platform layer for the Slippi network client: 3DS (libctru) and Windows
- * (the PC test tools). Everything else in this folder is platform-neutral. */
+/* Platform layer for the Slippi network client: 3DS (libctru), and Windows and
+ * POSIX (the PC test tools). Everything else in this folder is platform-neutral. */
 #ifndef SLIPPI_PLAT_H
 #define SLIPPI_PLAT_H
 #include <stddef.h>
@@ -9,6 +9,8 @@
 uint64_t sp_time_us(void);
 void sp_sleep_us(uint32_t us);
 uint32_t sp_random(void);
+/* Unpredictable bytes from the system's own generator; 0, or -1 if it has none. */
+int sp_secure_random(void *out, size_t len);
 
 /* printf-style log line (a newline is added). Thread-safe: lines produced on the
  * network thread are queued and written by sp_log_drain() on the caller's thread
@@ -26,6 +28,11 @@ void sp_unlock(void);
 /* One background thread. core: 3DS core id (-2 = default), ignored on PC. */
 int sp_thread_start(void (*fn)(void *), void *arg, int core);
 void sp_thread_join(void);
+/* A second one for the matchmaking session, below the engine's priority: its
+ * TLS arithmetic takes the time the game leaves over. */
+int sp_worker_start(void (*fn)(void *), void *arg);
+void sp_worker_join(void);
+/* Is this one of the two? */
 int sp_on_thread(void);
 
 /* Reads a whole file, NUL-terminated, malloc'd. NULL when missing. */

@@ -1,4 +1,4 @@
-/* Platform layer (see slippi_plat.h): libctru on the 3DS, Win32 for the PC tools. */
+/* Platform layer (see slippi_plat.h): libctru on the 3DS, Win32 or POSIX for the PC tools. */
 #include "slippi_plat.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -57,11 +57,11 @@ uint32_t sp_random(void)
 
 extern void mp_native_log(const char *text);
 
-static LightLock state_lock, log_lock;
+static LightLock state_lock, log_lock, random_lock;
 static int locks_ready;
-static Thread worker;
-static Handle worker_handle_id;
-static u32 worker_thread_id;
+static Thread network, worker;
+static u32 network_id = 0xFFFFFFFFu, worker_id = 0xFFFFFFFFu;
+static s32 engine_priority = 0x30;
 static u32 *soc_buffer;
 static int soc_ready, ac_ready;
 
@@ -80,6 +80,8 @@ void sp_lock_init(void)
     if (locks_ready) return;
     LightLock_Init(&state_lock);
     LightLock_Init(&log_lock);
+    LightLock_Init(&random_lock);
+    svcGetThreadPriority(&engine_priority, CUR_THREAD_HANDLE);
     locks_ready = 1;
 }
 void sp_lock(void) { LightLock_Lock(&state_lock); }
@@ -187,40 +189,80 @@ void sp_log(const char *fmt, ...)
     LightLock_Unlock(&log_lock);
 }
 
-static void (*thread_fn)(void *);
-static void thread_entry(void *arg)
+/* Each thread notes its own id before anything else, so its first log line is
+ * already queued. */
+static void (*network_fn)(void *), (*worker_fn)(void *);
+static void network_entry(void *arg)
 {
-    svcGetThreadId(&worker_thread_id, CUR_THREAD_HANDLE);
-    thread_fn(arg);
+    svcGetThreadId(&network_id, CUR_THREAD_HANDLE);
+    network_fn(arg);
+}
+static void worker_entry(void *arg)
+{
+    svcGetThreadId(&worker_id, CUR_THREAD_HANDLE);
+    worker_fn(arg);
 }
 
 int sp_thread_start(void (*fn)(void *), void *arg, int core)
 {
-    if (worker) return -1;
+    if (network) return -1;
     s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
-    thread_fn = fn;
-    worker_thread_id = 0xFFFFFFFFu;
-    worker = threadCreate(thread_entry, arg, 32 * 1024, priority > 0x18 ? priority - 1 : priority, core, false);
-    (void)worker_handle_id;
+    network_fn = fn;
+    network = threadCreate(network_entry, arg, 32 * 1024, priority > 0x18 ? priority - 1 : priority, core, false);
+    return network ? 0 : -1;
+}
+
+int sp_worker_start(void (*fn)(void *), void *arg)
+{
+    if (worker) return -1;
+    worker_fn = fn;
+    worker = threadCreate(worker_entry, arg, 64 * 1024, engine_priority < 0x3F ? engine_priority + 1 : engine_priority, -2, false);
     return worker ? 0 : -1;
 }
 
-void sp_thread_join(void)
+static void join(Thread *thread, u32 *id)
 {
-    if (!worker) return;
-    threadJoin(worker, U64_MAX);
-    threadFree(worker);
-    worker = NULL;
-    worker_thread_id = 0xFFFFFFFFu;
+    if (!*thread) return;
+    threadJoin(*thread, U64_MAX);
+    threadFree(*thread);
+    *thread = NULL;
+    *id = 0xFFFFFFFFu;
 }
+void sp_thread_join(void) { join(&network, &network_id); }
+void sp_worker_join(void) { join(&worker, &worker_id); }
 
 int sp_on_thread(void)
 {
-    if (!worker) return 0;
     u32 id = 0;
     svcGetThreadId(&id, CUR_THREAD_HANDLE);
-    return id == worker_thread_id;
+    return id == network_id || id == worker_id;
+}
+
+/* ssl:C's generator. The session stays open while the network is up. */
+static int ssl_ready;
+int sp_secure_random(void *out, size_t len)
+{
+    static u8 pool[256];
+    static size_t left;
+    int rc = 0;
+    if (!locks_ready) return -1;
+    LightLock_Lock(&random_lock);
+    if (!ssl_ready) ssl_ready = R_SUCCEEDED(sslcInit(0));
+    for (u8 *p = (u8 *)out; len && rc == 0;) {
+        if (!left) {
+            if (!ssl_ready || R_FAILED(sslcGenerateRandomData(pool, sizeof(pool)))) { rc = -1; break; }
+            left = sizeof(pool);
+        }
+        size_t n = len < left ? len : left;
+        left -= n;
+        memcpy(p, pool + left, n);
+        memset(pool + left, 0, n);
+        p += n;
+        len -= n;
+    }
+    LightLock_Unlock(&random_lock);
+    return rc;
 }
 
 int sp_net_init(void)
@@ -243,6 +285,7 @@ int sp_net_init(void)
 void sp_net_exit(void)
 {
     if (ac_ready) { acExit(); ac_ready = 0; }
+    if (ssl_ready) { sslcExit(); ssl_ready = 0; }
     if (!soc_ready) return;
     socExit();
     soc_ready = 0;
@@ -275,8 +318,8 @@ int sp_app_running(void) { return aptMainLoop(); }
 
 static CRITICAL_SECTION state_lock, log_lock;
 static int locks_ready;
-static HANDLE worker;
-static DWORD worker_id;
+static HANDLE network, worker;
+static DWORD network_id, worker_id;
 
 uint64_t sp_time_us(void)
 {
@@ -327,32 +370,46 @@ void sp_log(const char *fmt, ...)
     if (locks_ready) LeaveCriticalSection(&log_lock);
 }
 
-static void (*thread_fn)(void *);
-static DWORD WINAPI thread_entry(LPVOID arg)
-{
-    thread_fn(arg);
-    return 0;
-}
+static void (*network_fn)(void *), (*worker_fn)(void *);
+static DWORD WINAPI network_entry(LPVOID arg) { network_fn(arg); return 0; }
+static DWORD WINAPI worker_entry(LPVOID arg) { worker_fn(arg); return 0; }
 
 int sp_thread_start(void (*fn)(void *), void *arg, int core)
 {
     (void)core;
+    if (network) return -1;
+    network_fn = fn;
+    network = CreateThread(NULL, 0, network_entry, arg, 0, &network_id);
+    return network ? 0 : -1;
+}
+
+int sp_worker_start(void (*fn)(void *), void *arg)
+{
     if (worker) return -1;
-    thread_fn = fn;
-    worker = CreateThread(NULL, 0, thread_entry, arg, 0, &worker_id);
+    worker_fn = fn;
+    worker = CreateThread(NULL, 0, worker_entry, arg, 0, &worker_id);
     return worker ? 0 : -1;
 }
 
-void sp_thread_join(void)
+static void join(HANDLE *thread, DWORD *id)
 {
-    if (!worker) return;
-    WaitForSingleObject(worker, INFINITE);
-    CloseHandle(worker);
-    worker = NULL;
-    worker_id = 0;
+    if (!*thread) return;
+    WaitForSingleObject(*thread, INFINITE);
+    CloseHandle(*thread);
+    *thread = NULL;
+    *id = 0;
+}
+void sp_thread_join(void) { join(&network, &network_id); }
+void sp_worker_join(void) { join(&worker, &worker_id); }
+
+int sp_on_thread(void)
+{
+    DWORD id = GetCurrentThreadId();
+    return id == network_id || id == worker_id;
 }
 
-int sp_on_thread(void) { return worker && GetCurrentThreadId() == worker_id; }
+BOOLEAN NTAPI SystemFunction036(PVOID, ULONG);   /* RtlGenRandom, advapi32 */
+int sp_secure_random(void *out, size_t len) { return SystemFunction036(out, (ULONG)len) ? 0 : -1; }
 
 int sp_net_init(void) { return 0; } /* enet_initialize() runs WSAStartup */
 void sp_net_exit(void) {}
@@ -362,5 +419,91 @@ const char *sp_data_dir(void) { return data_dir[0] ? data_dir : "."; }
 int sp_app_running(void) { return 1; }
 
 #else
-#error "slippi_plat.c: unsupported platform"
+/* ------------------------------------------------------------------ POSIX */
+#include <pthread.h>
+#include <time.h>
+#include <unistd.h>
+
+static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER, log_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t network, worker;
+static int network_on, worker_on;
+
+uint64_t sp_time_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000ull + (uint64_t)t.tv_nsec / 1000;
+}
+
+void sp_sleep_us(uint32_t us)
+{
+    struct timespec t = {us / 1000000, (long)(us % 1000000) * 1000};
+    nanosleep(&t, NULL);
+}
+
+void sp_lock_init(void) {}
+void sp_lock(void) { pthread_mutex_lock(&state_lock); }
+void sp_unlock(void) { pthread_mutex_unlock(&state_lock); }
+void sp_log_drain(void) {}
+
+void sp_log(const char *fmt, ...)
+{
+    static uint64_t t0;
+    char line[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    pthread_mutex_lock(&log_lock);
+    uint64_t t = sp_time_us();
+    if (!t0) t0 = t;
+    if (log_sink) log_sink(line);
+    else { printf("[%8.3f] %s\n", (double)(t - t0) / 1e6, line); fflush(stdout); }
+    pthread_mutex_unlock(&log_lock);
+}
+
+static void (*network_fn)(void *), (*worker_fn)(void *);
+static void *network_entry(void *arg) { network_fn(arg); return NULL; }
+static void *worker_entry(void *arg) { worker_fn(arg); return NULL; }
+
+int sp_thread_start(void (*fn)(void *), void *arg, int core)
+{
+    (void)core;
+    if (network_on) return -1;
+    network_fn = fn;
+    network_on = pthread_create(&network, NULL, network_entry, arg) == 0;
+    return network_on ? 0 : -1;
+}
+
+int sp_worker_start(void (*fn)(void *), void *arg)
+{
+    if (worker_on) return -1;
+    worker_fn = fn;
+    worker_on = pthread_create(&worker, NULL, worker_entry, arg) == 0;
+    return worker_on ? 0 : -1;
+}
+
+void sp_thread_join(void) { if (network_on) pthread_join(network, NULL); network_on = 0; }
+void sp_worker_join(void) { if (worker_on) pthread_join(worker, NULL); worker_on = 0; }
+
+int sp_on_thread(void)
+{
+    pthread_t me = pthread_self();
+    return (network_on && pthread_equal(me, network)) || (worker_on && pthread_equal(me, worker));
+}
+
+int sp_secure_random(void *out, size_t len)
+{
+    FILE *f = fopen("/dev/urandom", "rb");
+    size_t n = f ? fread(out, 1, len, f) : 0;
+    if (f) fclose(f);
+    return n == len ? 0 : -1;
+}
+
+int sp_net_init(void) { return 0; }
+void sp_net_exit(void) {}
+uint32_t sp_lan_ip_fallback(void) { return 0; }
+int sp_wifi_status(void) { return -1; }
+const char *sp_data_dir(void) { return data_dir[0] ? data_dir : "."; }
+int sp_app_running(void) { return 1; }
 #endif

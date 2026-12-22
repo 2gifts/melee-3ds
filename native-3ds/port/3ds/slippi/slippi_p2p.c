@@ -2,7 +2,7 @@
  *
  * Wire formats (SFML packet: big-endian integers, bool = u8):
  *   0x80 pad:   u8 id, s32 frame, u8 player_port, s32 checksum_frame, u32 checksum,
- *               N x 8-byte pads newest first (every frame not yet acked, <= 129)
+ *               N x 9-byte pads newest first (every frame not yet acked, <= 129)
  *               ENET_PACKET_FLAG_UNSEQUENCED on channel 1
  *   0x81 ack:   u8 id, s32 frame, u8 player_idx          UNSEQUENCED, channel 2
  *   0x82 sel:   u8 id, u8 char, u8 color, u8 char_sel, u8 player_idx, u16 stage,
@@ -361,6 +361,7 @@ static void on_chat(const uint8_t *d, size_t len)
 {
     slippi_state *g = &g_slippi;
     if (len < 6) { sp_log("p2p: chat packet too small"); return; }
+    if (d[5] > 3 || remote_index(d[5]) != 0) { sp_log("p2p: chat with invalid player port %u", d[5]); return; }
     int id = (int)get32(d + 1);
     static const int allowed[] = {136, 129, 130, 132, 34, 40, 33, 36, 72, 66, 68, 65, 24, 18, 20, 17, SLIPPI_CHAT_DISABLED};
     int ok = 0;
@@ -382,6 +383,8 @@ static void on_data(const uint8_t *d, size_t len, ENetPeer *peer)
         case SLIPPI_MSG_CHAT: on_chat(d, len); break;
         case SLIPPI_MSG_CONN_SELECTED: break;                 /* unused by Dolphin */
         case SLIPPI_MSG_COMPLETE_STEP: case SLIPPI_MSG_SYNCED_STATE: break; /* ranked only */
+        case SLIPPI_MSG_INPUT_SUGGESTION: break;    /* a hint for predicting; a lockstep peer never predicts */
+        case SLIPPI_MSG_PLAYER_DROP: break;         /* more than two players */
         default: sp_log("p2p: unknown message 0x%02x (%u bytes)", d[0], (unsigned)len); break;
     }
 }
@@ -412,6 +415,9 @@ void slippi_p2p_event(ENetEvent *ev)
         case ENET_EVENT_TYPE_CONNECT: {
             if (!peer) break;
             add_conn(peer);
+            /* ENet drops unreliable packets (our pads) at random when it
+             * thinks the link is slow; Slippi turns that off (3.7.0). */
+            enet_peer_throttle_configure(peer, ENET_PEER_PACKET_THROTTLE_INTERVAL, ENET_PEER_PACKET_THROTTLE_ACCELERATION, 0);
             if (g->status == SLIPPI_STATUS_CONNECTING) {
                 if (g->p2p_connected) {
                     if (same_addr(peer, g->primary)) g->primary = peer; /* "already connected" */
