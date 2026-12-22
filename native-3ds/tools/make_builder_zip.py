@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOP = 'Melee 3DS CIA Builder'
 # Never ship game data or built executables, whatever is tracked.
-FORBIDDEN = {'.iso', '.gcm', '.rvz', '.dol', '.dat', '.usd', '.hps', '.ssm', '.thp', '.3dsx', '.cia', '.elf',
+FORBIDDEN = {'.iso', '.gcm', '.ciso', '.rvz', '.dol', '.dat', '.usd', '.hps', '.ssm', '.thp', '.3dsx', '.cia', '.elf',
              '.cgfx', '.bnr', '.wav'}
 WINDOWS_TEXT = {'.bat', '.ps1', '.txt'}
 
