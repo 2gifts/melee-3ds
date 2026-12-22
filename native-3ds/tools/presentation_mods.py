@@ -134,6 +134,12 @@ FIXES = {
     # The bottom-screen keyboard for the name entry (port/engine/name_entry.c):
     # when it opens and closes, its labels, and touches as its buttons.
     'melee/mn/mnnamenew.c': [
+        # A name confirmed by touch takes the rumble setting of the port the
+        # name entry was opened for: no port pressed A.
+        ('(s32) mn_802295AC());\n', '(s32) mp_name_entry_port());\n', 2),
+        ('s32 WriteCharactersForNameAtIndex(u8 arg0, s32 arg1)\n{\n',
+         'extern int mp_name_entry_port(void);\n'
+         's32 WriteCharactersForNameAtIndex(u8 arg0, s32 arg1)\n{\n', 1),
         # After the reads, which stay as they are (group play routes their port).
         ('    buttons = (mn_804A04F0.buttons = mn_80229624((u32) mnNameNew_PortInUse));\n',
          '    buttons = (mn_804A04F0.buttons = mn_80229624((u32) mnNameNew_PortInUse));\n'

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 #include "../port/3ds/texture_repack.h"
+#include "../port/3ds/texture_visibility.h"
 typedef uint32_t u32;
 typedef uint8_t u8;
 typedef struct {uintptr_t image,palette;unsigned format,w,h,palcount,palfmt;} Draw;

@@ -10,8 +10,8 @@ def main():
     dol=(ROOT/'assets/GALE01/sys/main.dol').read_bytes();validate_dol(dol)
     (ROOT/'build/bottom-font.bin').write_bytes(dol_region(dol,0x8040cd40,287*512))
     exe=ROOT/'build/bottom-screen-test.exe'
-    subprocess.run([str(local_clang()),'-Wall','-Wextra','-Werror','-O2',
-        str(ROOT/'tests/bottom_screen.c'),str(ROOT/'port/3ds/bottom_draw.c'),'-o',str(exe)],cwd=ROOT,check=True)
+    subprocess.run([str(local_clang()),'-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-O2',
+        str(ROOT/'tests/bottom_screen.c'),str(ROOT/'tests/bottom_screen_stubs.c'),str(ROOT/'port/3ds/bottom_draw.c'),'-o',str(exe)],cwd=ROOT,check=True)
     subprocess.run([str(exe)],cwd=ROOT,check=True)
     files=[]
     for p in sorted((ROOT/'build').glob('bottom-host-*.rgb565')):

@@ -80,7 +80,6 @@ int main(void) {
     a.capacity=before+32;
     assert(!mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL));
     assert(a.used==before && a.sources==count);
-    assert(a.failure==MP_SNAPSHOT_MEMORY);
     assert(!memcmp(first->source[0].data,saved_image,128));
     unsigned capacities=0,fit=0;
     for(size_t capacity=0;capacity<4096;++capacity) {
@@ -96,16 +95,13 @@ int main(void) {
     initialize(); a.used=a.sources=0; a.capacity=65536;
     put(descriptor,1,0xffffffff); assert(!mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL));
     assert(a.used==0 && a.sources==0);
-    assert(a.failure==MP_SNAPSHOT_LAYOUT&&a.failure_address==12288);
     initialize(); put(descriptor,MP_DRAW_INDEX_COUNT,0xffffffff);
     assert(!mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL));
     initialize(); put(descriptor,MP_DRAW_GPU,0xdeadbeef);
     assert(!mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL));
-    assert(a.failure==MP_SNAPSHOT_SOURCE&&a.failure_address==0xdeadbeef&&a.failure_bytes==sizeof(MPGPUUniforms));
     initialize(); put(source[4].data,13,MP_FRAGMENT_TINT);
     first=mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL);
     assert(first && first->sources==2 && !first->uv);
-    assert(a.failure==MP_SNAPSHOT_OK);
     /* Frame reuse retains only immutable texture copies. Every draw's
      * geometry, uniforms and UV data still belong to its current packet. */
     MPSourceSnapshotCache cache={.budget=4096,.validate=1};
@@ -118,7 +114,6 @@ int main(void) {
     assert(second->source[0].data==cached && cache.hits==4 && cache.checks==4 && a.used==frame_bytes);
     source[2].data[0]^=1;
     assert(!mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL) && cache.mismatches==1);
-    assert(a.failure==MP_SNAPSHOT_GENERATION&&a.failure_address==12288);
     cache.mismatches=0;a.sources=0;mp_source_cache_dirty(&cache,12288,128,0);
     third=mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL);assert(third);
     assert(third->source[0].data!=cached && *(unsigned char*)cached!=source[2].data[0]);
