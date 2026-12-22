@@ -447,6 +447,7 @@ cleanup:
 #ifdef MP_RENDER_WORKER
     mp_render_worker_stop();
 #endif
+    {extern void mp_native_shot_exit(void);mp_native_shot_exit();} /* a picture still being saved */
     mp_native_cpu_exit();
     {extern void mp_native_audio_exit(void);mp_native_audio_exit();}
     {extern void mp_native_files_exit(void);mp_native_files_exit();}

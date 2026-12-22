@@ -4,8 +4,10 @@
  * Decisions only: pause_shot.c applies the actions.
  *
  * Pause screen: a press hides the overlay and asks for 3D. After
- * MP_SHOT_SETTLE more paused frames (both display buffers then hold the
- * clean stereo picture) the frame is marked for capture. A frame counts as
+ * MP_SHOT_SETTLE drawn frames (both display buffers then hold the clean
+ * stereo picture) the next paused frame is marked for capture. Drawn frames
+ * count, not game updates: 3D comes on between drawn frames, and a slow one
+ * can follow several updates. A frame counts as
  * paused only if it is still paused after the unpause check, so an unpause
  * before the mark drops the picture: no sound, nothing saved, and the
  * overlay stays hidden as unpausing leaves it. A marked frame was paused, so
@@ -32,7 +34,9 @@ enum {
     MP_SHOT_SAVE_CARD = 128,  /* save the 2D copy to the memory card */
 };
 typedef struct {
-    unsigned state, kind, frames, ticks;
+    unsigned state, kind;
+    unsigned frames; /* drawn since the press */
+    unsigned ticks;  /* waited for the capture */
 } MPShot;
 
 static inline unsigned mp_shot_busy(const MPShot* s) { return s->state != MP_SHOT_IDLE; }
@@ -48,7 +52,7 @@ static inline unsigned mp_shot_paused_frame(MPShot* s, unsigned trigger)
         s->frames = 0;
         return MP_SHOT_HIDE | MP_SHOT_BEGIN;
     }
-    if (s->state == MP_SHOT_PREPARE && ++s->frames >= MP_SHOT_SETTLE) {
+    if (s->state == MP_SHOT_PREPARE && s->frames >= MP_SHOT_SETTLE) {
         s->state = MP_SHOT_CAPTURE;
         s->ticks = 0;
         return MP_SHOT_MARK;
@@ -68,7 +72,7 @@ static inline unsigned mp_shot_camera_frame(MPShot* s, unsigned* actions)
         return 1;
     }
     if (s->kind != MP_SHOT_KIND_CAMERA || s->state != MP_SHOT_PREPARE) return 0; /* busy: plain 2D photo */
-    if (++s->frames < MP_SHOT_SETTLE) return 1;
+    if (s->frames < MP_SHOT_SETTLE) return 1;
     s->state = MP_SHOT_CAPTURE;
     s->ticks = 0;
     *actions = MP_SHOT_MARK;
@@ -89,6 +93,7 @@ static inline unsigned mp_shot_tick(MPShot* s, unsigned paused, unsigned status,
             s->kind = 0;
             return MP_SHOT_END | (timers ? MP_SHOT_TIMERS : 0);
         }
+        ++s->frames;
         return 0;
     case MP_SHOT_CAPTURE:
         if (status == MP_SHOT_PENDING && ++s->ticks < MP_SHOT_TIMEOUT) return 0;

@@ -37,6 +37,17 @@ static void state_tests(void)
     mp_shot_saved(&s);
     assert(!mp_shot_busy(&s));
 
+    /* At a low frame rate several updates run before each drawn frame: only
+     * the drawn ones settle, as 3D comes on between them. */
+    assert(mp_shot_paused_frame(&s, 1) == (MP_SHOT_HIDE | MP_SHOT_BEGIN));
+    for (unsigned drawn = 0; drawn < MP_SHOT_SETTLE; ++drawn) {
+        for (unsigned i = 0; i < 8; ++i) assert(mp_shot_paused_frame(&s, 0) == 0);
+        assert(mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0) == 0);
+    }
+    assert(mp_shot_paused_frame(&s, 0) == MP_SHOT_MARK);
+    for (unsigned i = 0; i < 8; ++i) assert(mp_shot_paused_frame(&s, 0) == 0); /* marked once */
+    assert(mp_shot_tick(&s, 1, MP_SHOT_FAILED, 0) == (MP_SHOT_END | MP_SHOT_RESTORE));
+
     /* Unpaused before the mark: dropped, no sound, overlay not restored. */
     a = mp_shot_paused_frame(&s, 1);
     assert(a == (MP_SHOT_HIDE | MP_SHOT_BEGIN));
@@ -68,7 +79,10 @@ static void state_tests(void)
     assert(mp_shot_camera_frame(&s, &actions) == 1 && actions == MP_SHOT_BEGIN);
     assert(mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0) == 0); /* not "unpaused": frozen by Camera Mode */
     assert(mp_shot_paused_frame(&s, 1) == 0);
-    for (unsigned i = 1; i < MP_SHOT_SETTLE; ++i) assert(mp_shot_camera_frame(&s, &actions) == 1 && !actions);
+    for (unsigned i = 1; i < MP_SHOT_SETTLE; ++i) {
+        assert(mp_shot_camera_frame(&s, &actions) == 1 && !actions);
+        assert(mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0) == 0);
+    }
     assert(mp_shot_camera_frame(&s, &actions) == 0 && actions == MP_SHOT_MARK);
     assert(mp_shot_tick(&s, 0, MP_SHOT_CAPTURED, 0) == MP_SHOT_END && !mp_shot_busy(&s));
     /* A Camera Mode photo while a picture is still being saved: plain 2D. */

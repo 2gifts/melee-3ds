@@ -1841,7 +1841,9 @@ clear:
 void mp_renderer_counts(unsigned*v,unsigned*d){*v=render_vertex_count;*d=draw_count;}
 /* Pause pictures (pause_shot.c): one eye of the last frame drawn in 3D, as
  * 400x240 RGBA8 readback words (efb_rgb565.h's layout) in linear memory.
- * Call between frames, inside FrameBegin/FrameEnd; 0 if it was not 3D. */
+ * Call between frames, inside FrameBegin/FrameEnd; 0 if it was not 3D.
+ * The copy is only queued: read it after another FrameBegin has waited for
+ * it, and invalidate the cache again then. */
 unsigned mp_renderer_read_eye(unsigned eye,u32*out){
     if(!stereo_active||!stereo_target||eye>1)return 0;
     C3D_SyncDisplayTransfer((u32*)stereo_target->frameBuf.colorBuf+eye*240*400,GX_BUFFER_DIM(240,400),out,GX_BUFFER_DIM(240,400),0);

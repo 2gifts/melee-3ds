@@ -29,6 +29,7 @@ unsigned mp_platform_shot_status(void);
 void* mp_platform_shot_card_image(void);
 void mp_platform_shot_card_release(void);
 void* mp_platform_alloc(unsigned size);
+void mp_platform_free(void* ptr);
 void mp_platform_log(const char* text);
 void mp_gx_shot_mark(void);
 HSD_JObj* mp_pause_z_joint(void);      /* gmpause.c */
@@ -152,6 +153,23 @@ static void card_done(void)
     card_state = CARD_IDLE;
     mp_shot_saved(&shot);
 }
+/* The copy's buffers, kept from the first picture on: all of them or none. */
+static int card_buffers(void)
+{
+    if (snap_buffer != NULL) return 1;
+    snap_buffer = mp_platform_alloc(lbSnap_8001E204());
+    snap_slots = mp_platform_alloc(lbSnap_8001E210());
+    card_work = mp_platform_alloc(0xA000);
+    card_lib = mp_platform_alloc(0x2000);
+    if (snap_buffer != NULL && snap_slots != NULL && card_work != NULL && card_lib != NULL) return 1;
+    mp_platform_free(snap_buffer);
+    mp_platform_free(snap_slots);
+    mp_platform_free(card_work);
+    mp_platform_free(card_lib);
+    snap_buffer = card_work = card_lib = NULL;
+    snap_slots = NULL;
+    return 0;
+}
 static void card_start(void)
 {
     void* image = mp_platform_shot_card_image();
@@ -161,18 +179,11 @@ static void card_start(void)
         card_done();
         return;
     }
-    if (snap_buffer == NULL) {
-        snap_buffer = mp_platform_alloc(lbSnap_8001E204());
-        snap_slots = mp_platform_alloc(lbSnap_8001E210());
-        card_work = mp_platform_alloc(0xA000);
-        card_lib = mp_platform_alloc(0x2000);
-        if (snap_buffer == NULL || snap_slots == NULL || card_work == NULL || card_lib == NULL) {
-            card_log("Pause picture: no memory for the memory card copy\n");
-            snap_buffer = NULL;
-            mp_platform_shot_card_release();
-            card_done();
-            return;
-        }
+    if (!card_buffers()) {
+        card_log("Pause picture: no memory for the memory card copy\n");
+        mp_platform_shot_card_release();
+        card_done();
+        return;
     }
     /* Lend the card code our own work areas (Melee allocates them from the
      * scene's heap in the menus and Camera Mode). */
@@ -214,6 +225,10 @@ void mp_pause_shot_tick(void)
     if (actions & MP_SHOT_SHUTTER) lbAudioAx_80024030(6);
     if (actions & MP_SHOT_SAVE_CARD) card_state = CARD_WAIT_IMAGE;
     switch (card_state) {
+    case CARD_IDLE:
+        /* An image whose picture was dropped while it was converted. */
+        if (!mp_shot_busy(&shot)) mp_platform_shot_card_release();
+        break;
     case CARD_WAIT_IMAGE:
         card_start();
         break;
@@ -231,15 +246,27 @@ void mp_pause_shot_tick(void)
     }
 }
 
-/* The pause screen is set up anew for each match (gmpause.c). */
-void mp_pause_shot_match_start(void)
+/* Forget the picture in progress, and give the card code its work areas
+ * back. */
+static void reset(void)
 {
     if (mp_shot_busy(&shot)) mp_platform_shot_end();
     shot = (MPShot) {0};
     if (card_swapped) mp_card_swap_work_area(&card_work, &card_lib);
     card_swapped = 0;
+    if (card_state == CARD_WAIT_IMAGE) card_log("Pause picture: no memory card copy (the scene ended first)\n");
     card_state = CARD_IDLE;
     timers_hidden = 0;
     snap_setup = 0;
+}
+/* Between scenes, before Melee forgets its card work areas and the next
+ * scene allocates its own (lbcardnew.c): ours must not be swapped back over
+ * those later. The card write itself is over, as Melee waits for it when a
+ * scene ends. */
+void mp_pause_shot_scene_change(void) { reset(); }
+/* The pause screen is set up anew for each match (gmpause.c). */
+void mp_pause_shot_match_start(void)
+{
+    reset();
     retry_image = NULL;
 }

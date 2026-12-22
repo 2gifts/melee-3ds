@@ -36,7 +36,7 @@ extern unsigned mp_renderer_read_eye(unsigned eye, u32* out); /* renderer.c */
 
 static unsigned kind, forced, slider_down, z_held, z_pressed, touch_pending;
 static unsigned available_frame; /* the last frame a picture could be taken, plus one (0: never) */
-static volatile unsigned armed, status, worker_busy;
+static volatile unsigned armed, status, worker_busy, worker_stop;
 static void* volatile card_image; /* NULL: converting; 1: failed */
 static u32* eyes[2]; /* linear memory, for the GPU's copy */
 static unsigned shot_kind, shot_width;
@@ -50,6 +50,9 @@ unsigned mp_native_shot_depth(unsigned depth)
     unsigned z = mp_native_map_keys(hidKeysHeld(), 0) & 0x10; /* GameCube Z, standard layout */
     z_pressed = z && !z_held;
     z_held = z;
+    /* A tap lasts one frame: one the pause screen did not take (the game
+     * unpaused) must not take a picture in a later pause. */
+    touch_pending = 0;
     mp_game_shot_tick();
     slider_down = !depth;
     if (forced && !depth) depth = SHOT_DEPTH;
@@ -122,6 +125,10 @@ void mp_native_shot_frame_end(void)
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         for (unsigned i = 0; ok && i < 2; ++i) ok = mp_renderer_read_eye(i, eyes[i]);
         C3D_FrameEnd(0);
+        /* The copies are only queued; the next FrameBegin waits for them. */
+        C3D_FrameBegin(0);
+        for (unsigned i = 0; ok && i < 2; ++i) GSPGPU_InvalidateDataCache(eyes[i], EYE_BYTES);
+        C3D_FrameEnd(0);
     }
     if (ok && !worker) {
         s32 priority = 0x30;
@@ -138,7 +145,7 @@ void mp_native_shot_frame_end(void)
     }
     shot_kind = kind;
     shot_width = mp_native_expanded ? MP_SCREEN_WIDTH : 320;
-    __atomic_store_n(&card_image, NULL, __ATOMIC_RELEASE);
+    mp_native_shot_card_release(); /* one the engine never collected */
     __atomic_store_n(&worker_busy, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&status, 1, __ATOMIC_RELEASE);
     LightEvent_Signal(&wake);
@@ -229,6 +236,20 @@ static unsigned eye_jpeg(const unsigned char* rgb, unsigned width, const char* d
     return ok;
 }
 
+/* Written under another name first, so a full card or a crash never leaves
+ * half a picture among the console's own. */
+#define PICTURE_TEMPORARY "sdmc:/3ds/melee/picture.tmp"
+static unsigned write_picture(const char* path, const void* data, size_t size)
+{
+    FILE* f = fopen(PICTURE_TEMPORARY, "wb");
+    if (!f) return 0;
+    unsigned ok = fwrite(data, 1, size, f) == size;
+    if (fclose(f)) ok = 0;
+    if (ok && rename(PICTURE_TEMPORARY, path)) ok = 0;
+    if (!ok) remove(PICTURE_TEMPORARY);
+    return ok;
+}
+
 static void save_mpo(void)
 {
     unsigned width = shot_width, left = (MP_SCREEN_WIDTH - width) / 2;
@@ -248,9 +269,7 @@ static void save_mpo(void)
     unsigned char* mpo = total ? malloc(total) : NULL;
     char path[96], text[160];
     if (mpo && mp_mpo_build(jpeg[0], size[0], jpeg[1], size[1], mpo) == total && picture_path(path, sizeof(path))) {
-        FILE* f = fopen(path, "wb");
-        ok = f && fwrite(mpo, 1, total, f) == total;
-        if (f && fclose(f)) ok = 0;
+        ok = write_picture(path, mpo, total);
         snprintf(text, sizeof(text), ok ? "Pause picture: saved %s (%u bytes)\n" : "Pause picture: could not write %s\n",
                  path, (unsigned) total);
     } else snprintf(text, sizeof(text), "Pause picture: could not encode the 3D picture\n");
@@ -265,9 +284,23 @@ void mp_native_shot_worker(void* unused)
     (void) unused;
     for (;;) {
         LightEvent_Wait(&wake);
-        if (!__atomic_load_n(&worker_busy, __ATOMIC_ACQUIRE)) continue;
-        if (shot_kind == 1) card_copy(); /* the engine is waiting for it */
-        save_mpo();
-        __atomic_store_n(&worker_busy, 0, __ATOMIC_RELEASE);
+        if (__atomic_load_n(&worker_busy, __ATOMIC_ACQUIRE)) {
+            if (shot_kind == 1) card_copy(); /* the engine is waiting for it */
+            save_mpo();
+            __atomic_store_n(&worker_busy, 0, __ATOMIC_RELEASE);
+        }
+        if (__atomic_load_n(&worker_stop, __ATOMIC_ACQUIRE)) return;
     }
+}
+
+/* The app is exiting and nothing renders any more: finish the picture being
+ * saved, then end the worker. */
+void mp_native_shot_exit(void)
+{
+    if (!worker) return;
+    __atomic_store_n(&worker_stop, 1, __ATOMIC_RELEASE);
+    LightEvent_Signal(&wake);
+    threadJoin(worker, U64_MAX);
+    threadFree(worker);
+    worker = NULL;
 }
