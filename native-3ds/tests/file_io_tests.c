@@ -83,6 +83,35 @@ int main(void){
         id=mp_native_file_id(stages[stage]);assert(mp_native_file_size(id)==14);mp_native_files_exit();
         assert(remove(path)==0);id=mp_native_file_id(stages[stage]);assert(mp_native_file_size(id)==14);mp_native_files_exit();
     }
+    /* Reading ahead: in pieces, one a tick, only when idle; then no SD reads. */
+    #define TICKS(n) for(unsigned t=0;t<(n);++t)mp_native_file_ahead_tick(1)
+    mp_native_file_ahead("asset-0.bin",1);mp_native_file_ahead("asset-1.bin",0);
+    mp_native_file_ahead("asset-0.bin",1);mp_native_file_ahead("missing.bin",1);assert(ahead_queued==2);
+    for(unsigned t=0;t<9;++t)mp_native_file_ahead_tick(0);assert(!ahead.data&&!prefetch_count);
+    TICKS(4);assert(ahead.data&&!prefetch_count);TICKS(1);assert(prefetch_count==1&&prefetch_bytes==200003);
+    TICKS(4);assert(prefetch_count==2&&!ahead.data&&!ahead_queued);
+    reads=mp_file_sd_reads;check(0,13,80000);check(1,199987,80);assert(mp_file_sd_reads==reads);
+    mp_native_file_ahead("asset-1.bin",0);assert(!ahead_queued);
+    /* Draining finishes the file in progress and drops the queue. */
+    mp_native_file_ahead("asset-2.bin",0);mp_native_file_ahead("asset-3.bin",0);TICKS(2);
+    mp_native_file_ahead_drain();assert(prefetch_count==3&&!ahead.data&&!ahead_queued);
+    reads=mp_file_sd_reads;check(2,0,70000);assert(mp_file_sd_reads==reads);check(3,0,32);assert(mp_file_sd_reads>reads);
+    /* Room comes from the least recently used file, never a pinned one. */
+    assert(cache_room(PREFETCH_BUDGET-2*200003,0xFFFFFFFFu)&&prefetch_count==2);
+    assert(!cache_room(PREFETCH_BUDGET,0xFFFFFFFFu)&&prefetch_count==1&&prefetch[0].pinned);
+    /* During a load, a file being read ahead is not also kept on read. */
+    mp_file_log_opens=1;mp_native_file_ahead("asset-5.bin",0);TICKS(2);assert(ahead.data&&prefetch_count==1);
+    TICKS(3);assert(!ahead.data&&prefetch_count==2);check(5,70000,80000);mp_file_log_opens=0;
+    /* The match load stops it: the half-read file is dropped, nothing else. */
+    mp_native_file_ahead("asset-4.bin",0);mp_native_file_ahead("asset-3.bin",0);TICKS(2);assert(ahead.data&&ahead_queued==1);
+    mp_native_file_ahead_stop();assert(!ahead.data&&!ahead_queued&&prefetch_count==2&&prefetch[0].pinned);
+    /* Leaving mid-file: nothing half-read stays, the pinned files go,
+     * the others stay for the least-recently-used rule. */
+    mp_native_file_ahead("asset-4.bin",0);TICKS(2);assert(ahead.data);
+    mp_native_file_ahead_end();assert(!ahead.data&&prefetch_count==1&&prefetch_bytes==200003&&!prefetch[0].pinned);
+    reads=mp_file_sd_reads;check(4,0,32);assert(mp_file_sd_reads>reads);
+    mp_native_files_exit();
+    puts("Read-ahead: pieces, idle only, drain, eviction order, pinning and leaving passed");
     puts("Native disc reader: sequential/seek/EOF data, 1000 cache-evicting reads, path/bounds checks and close/reopen passed");
     puts("Menu cache: budget limits, immutable copies, EOF padding, zero SD reads on cache hits, cleanup/fallback passed");
     puts("Visual archive: resolved size/path, reader eviction, invalid-file and absent-file fallback passed");

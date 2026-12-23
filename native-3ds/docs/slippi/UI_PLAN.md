@@ -126,11 +126,16 @@ Sources:
 - **Code keyboard buttons:** edges come from held keys, because game.c's extra HID scan ate about half the presses. Directions auto-repeat. Buttons still held when the keyboard closes do not reach the CSS.
 
 **Changed after hardware run 10:**
-- **VS splash: off.** The CSS goes straight to the match (`css_exit` sets `ST_VS`). The splash scene added about two seconds to a 3DS load that was already slower than the PC's. `ST_SPLASH` and its code stay in place.
+- **VS splash: off,** because it added about two seconds to a 3DS load that was already slower than the PC's. Back on since 2026-12-23, see below.
 - **Larger chat on the top screen.**
   - Messages are size 0.55, up from Slippi's 0.4, on lines 19-21.
   - The open chat page is size 0.5, on its own lines 24-28, and takes the place of the "Hold Z" and "D-Pad" hints.
   - A long line is narrowed to fit the panel instead of running off it.
 - **No "Choose your character!" after the stage pick.** It made the CSS sound like a new selection. It still plays on entry from the menus and after each game, as in VS mode (`mp_slippi_css_quiet`).
+
+**Changed 2026-12-23:**
+- **VS splash: on again** (`css_exit` sets `ST_SPLASH`). With the faster match loads, the 3DS without a splash only waited 2.0-2.6 s for the PC at the start of each game. The splash now fills that time (timings in `network.md`, "Match load time").
+- **No Classic mode progress on it.** The stage map and the "STAGE" number are left out, as in Slippi's HideStageDisplay and HideStageText (`tools/slippi_edits/online_ui.py`). Only online: Classic mode keeps both.
+- **Full fighter models on it,** online and in Classic mode, instead of the low-poly ones used during a match (`mp_performance_fighter_low_poly`, `performance.c`). Frame rates are in `network.md`, "Match load time".
 
 **Still open:** custom chat messages are shown from the matchmaking reply when present (Slippi Launcher settings), but the 3DS has no editor for its own.

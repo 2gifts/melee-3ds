@@ -186,15 +186,15 @@ Slippi on PC uses **rollback netcode**:
 | Chat | Quick chat; custom messages set in Slippi Launcher | Quick chat. The 3DS cannot edit custom messages. |
 | Replays | Saved by each PC | Saved by the PC only |
 | Character select | Slippi's online CSS | Slippi's online CSS, plus touch-screen pages for codes, chat and settings |
-| Loading a match | About 1 second | First game about 4–5 s, then usually under a second against the same opponent |
-| VS splash screen | Yes | **No** (skipped to load faster) |
+| Loading a match | About 1 second | Usually under half a second, plus the VS splash (about 2.4 s) |
+| VS splash screen | Yes | Same |
 | Graphics | Dolphin (any resolution) | The 3DS port: native resolution, stereoscopic 3D, a few simplified effects |
 | Controller | GameCube controller (analog triggers) | 3DS buttons (shoulder buttons are digital); remap them in the port's controls page |
 | Frame rate | 60 FPS (59.94 Hz) | 60 game updates per second. The 3DS drops a single frame about every 12 seconds to stay in step with Dolphin's 59.94 Hz. |
 
 ### Other things you might notice
 
-- **The PC waits for the 3DS when a match starts.** The 3DS loads files from the SD card more slowly than a PC, especially the first game. The PC sits at the start of the match until the 3DS is ready. Later games against the same opponent load from memory and start almost at once.
+- **Either side may wait briefly when a match starts.** The 3DS loads most of a match while the VS splash plays, so it is usually ready within half a second of loading on top of the splash. Whichever side is ready first waits at the start of the match for the other.
 - **The gameplay is the same game.** The 3DS runs Slippi's online gameplay rules (UCF 0.84 and Slippi's online codes) on the same Melee engine, frame for frame. If the two ever disagree (a *desync*), the match ends with **DESYNC DETECTED**. That should never happen, so please [report it](#reporting-a-problem).
 - **Performance.** 1v1 runs at full speed on New 3DS. If the 3DS ever renders below 60 FPS on a busy stage, the game itself still runs at full speed. Only the drawing slows down.
 

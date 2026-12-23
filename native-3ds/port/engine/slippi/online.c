@@ -302,6 +302,12 @@ static void load_mark(const char* what, int start)
     on.load_mark_bytes = bytes;
 }
 
+/* The VS splash's marks (online_mode.c). */
+void mp_slippi_load_mark(const char* what)
+{
+    load_mark(what, 0);
+}
+
 static int hooks_on(void)
 {
     return on.active && mp_slippi_engine_leaving() == 0;
@@ -768,6 +774,7 @@ int mp_slippi_online_wait_match(void)
             logf_("Slippi load: %d files (%d KB) in the RAM cache\n", (int) mp_platform_slippi_prefetch_stat(0),
                   (int) mp_platform_slippi_prefetch_stat(1), 0);
             load_mark("match ready", 1);
+            mp_platform_slippi_stage_extras((on.block[0xE] << 8) | on.block[0xF]);
             mp_platform_slippi_load_log(1);
             on.load_logging = 1;
             logf_("Slippi online: match ready, stage %d\n", (on.block[0xE] << 8) | on.block[0xF], 0, 0);
@@ -795,6 +802,7 @@ int mp_slippi_online_take_match(void)
     logf_("Slippi load: %d files (%d KB) in the RAM cache\n", (int) mp_platform_slippi_prefetch_stat(0),
           (int) mp_platform_slippi_prefetch_stat(1), 0);
     load_mark("match ready", 1);
+    mp_platform_slippi_ahead_stop();
     mp_platform_slippi_load_log(1);
     on.load_logging = 1;
     logf_("Slippi online: match ready, stage %d\n", (on.block[0xE] << 8) | on.block[0xF], 0, 0);

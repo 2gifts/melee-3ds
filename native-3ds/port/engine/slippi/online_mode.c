@@ -4,6 +4,7 @@
  * this takes over the unused major scene GM_HANYU_CSS (8):
  *   CSS (the 1P-style CSS with only your door, as Slippi's EVENT_MATCH prep)
  *   -> SSS (only the loser of the last game picks a stage)
+ *   -> VS splash (what only the match needs loads while it plays)
  *   -> VS (the match; the game info block negotiated with the opponent)
  *   -> back to the CSS, still connected (Slippi has no results screen here).
  * The session logic (code entry, search, lock-in, chat) is native, in
@@ -25,6 +26,8 @@
 #include <sysdolphin/baselib/sislib.h>
 #include <slippi_engine.h>
 #include <slippi_net_bridge.h>
+
+int mp_dvd_pending(void);   /* dvd.c */
 
 enum { ST_CSS, ST_SSS, ST_VS, ST_SPLASH };
 
@@ -96,9 +99,28 @@ int mp_slippi_css_quiet(void)
     return mp_slippi_css_online() && css_quiet;
 }
 
+/* Fighters whose sounds have been queued for reading ahead. */
+static int ahead_local, ahead_remote;
+
+int mp_slippi_load_held;
+
+void mp_slippi_load_release(void)
+{
+    BOOL enabled;
+    if (!mp_slippi_load_held) {
+        return;
+    }
+    enabled = OSDisableInterrupts();
+    mp_slippi_load_held = 0;
+    lbDvd_80017CC4();
+    mp_slippi_sounds_resume();
+    OSRestoreInterrupts(enabled);
+}
+
 static void css_enter(GameModeState* state)
 {
     CSSData* css = gm_GetGameModeStateEnterData(state);
+    mp_slippi_load_release();
     gm_801B06B0(css, 14, saved_ckind, 4, saved_color, 0x78, 0, 0);
     css->vs.start.players[1].slot_type = Gm_PKind_NA;
     lbDvd_SetupVsPreloadCache();
@@ -107,6 +129,8 @@ static void css_enter(GameModeState* state)
     slpcss_loaded = 0;   /* and its archives */
     slpcss = NULL;
     mp_platform_slippi_ui_event(1 /* CSS_ENTER */, 0);
+    ahead_local = ahead_remote = -1;
+    mp_platform_slippi_ahead_shared();
 }
 
 static void css_exit(GameModeState* state)
@@ -117,6 +141,7 @@ static void css_exit(GameModeState* state)
     if (css->pending_scene_change == 2) {
         /* B held: back to the menus. The connection closes. */
         mp_platform_slippi_ui_event(2 /* LEAVE */, 0);
+        mp_platform_slippi_ahead_end();
         css_quiet = 0;
         mp_slippi_css_sheik(0);   /* the vanilla CSS keeps Zelda */
         gm_ChangeGameModeAfterCurrentScene(GM_MENU);
@@ -130,11 +155,11 @@ static void css_exit(GameModeState* state)
         return;
     }
     /* Both locked in: load what the match needs (both fighters, the stage,
-     * their sound banks), as Slippi's game-setup preload does. Straight to
-     * the match: the VS splash (ST_SPLASH) cost the 3DS about two more
-     * seconds of loading than the PC, which then waited at its first frame. */
+     * their sound banks), as Slippi's game-setup preload does. The splash
+     * comes first; what only the match needs is read while it plays. */
+    mp_slippi_load_held = 1;
     mp_slippi_prepare_match_files(mp_slippi_online_pending_block());
-    gm_SetNextGameModeStateId(ST_VS);
+    gm_SetNextGameModeStateId(ST_SPLASH);
 }
 
 /* ---- the online CSS text (LoadCSSText.asm, UserDisplayFunctions.asm) ----
@@ -252,6 +277,16 @@ int mp_slippi_css_frame(int ready, PlayerInitData* local, PlayerInitData* remote
             cache->entries[1].char_id = ChKind_None;
         }
     }
+    /* The sounds of both fighters, once each player has locked in. */
+    if ((flags & 1 /* LOCKED */) && ahead_local != local->ckind) {
+        ahead_local = local->ckind;
+        mp_platform_slippi_ahead_sounds(ahead_local);
+    }
+    if (opponent >= 0 && ahead_remote != (opponent & 0xFF)) {
+        ahead_remote = opponent & 0xFF;
+        mp_platform_slippi_ahead_sounds(ahead_remote);
+    }
+    mp_platform_slippi_ahead_tick(!mp_dvd_pending());
     if (flags & 4 /* SSS */) {
         next_state = ST_SSS;
         return 1;
@@ -331,6 +366,7 @@ static void splash_enter(GameModeState* state)
     u8* d = splash_data + 8;
     int local = block != NULL ? block[0x138 + 4] & 3 : 0, i, left = 0, right = 0;
     (void) state;
+    mp_slippi_load_mark("match files ready, splash starting");
     memset(splash_data, 0, sizeof splash_data);
     memcpy(d, template_, sizeof template_);
     d[2] = 2;
@@ -354,12 +390,31 @@ static void splash_enter(GameModeState* state)
     d[4] = (u8) right;
     splash_data[3] = 0;   /* not teams (the announcer would say "Team ...") */
     splash_data[7] = 0;   /* no event-match staging */
+    if (block != NULL) {
+        mp_platform_slippi_ahead_stage((block[0xE] << 8) | block[0xF]);
+    }
 }
 
 static void splash_exit(GameModeState* state)
 {
+    const u8* block = mp_slippi_online_pending_block();
     (void) state;
+    mp_slippi_load_mark("splash played");
+    mp_slippi_load_release();
+    mp_platform_slippi_ahead_drain();
+    if (block != NULL) {
+        mp_platform_slippi_stage_extras((block[0xE] << 8) | block[0xF]);
+    }
     gm_SetNextGameModeStateId(ST_VS);
+}
+
+/* Each frame of the splash (gm_Scene_IntroEasy_OnFrame): the stage is read
+ * while it plays. */
+void mp_slippi_splash_frame(void)
+{
+    if (mp_slippi_css_online()) {
+        mp_platform_slippi_ahead_tick(!mp_dvd_pending());
+    }
 }
 
 /* External stage ids, as the splash names them. */
@@ -391,6 +446,8 @@ void mp_slippi_splash_text(void)
     if (gm_GetCurrentGameMode() != GM_HANYU_CSS || block == NULL) {
         return;
     }
+    mp_slippi_load_mark("splash set up");
+    mp_slippi_load_release();
     local = block[0x138 + 4] & 3;
     t = HSD_SisLib_803A6754(0, 0);
     if (t == NULL) {
