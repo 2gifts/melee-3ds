@@ -15,6 +15,7 @@
 #include "slippi_ui.h"
 #include "slippi_internal.h"
 #include "slippi_config_text.h"
+#include "../lid.h"
 #include <3ds.h>
 #include <errno.h>
 #include <stdio.h>
@@ -52,6 +53,7 @@ const char slippi_ui_keys[SLIPPI_KEYS + 1] = "1234567890QWERTYUIOPASDFGHJKL#ZXCV
 static SlippiUiView ui;
 static int started, sent, games, ckind = -1, color, lock_ckind, lock_color, stage = -1, alt;
 static int user_loaded, history_loaded, frame, pending_start, pending_cancel, sfx;
+static int in_match;          /* from both locked in to the end of the game */
 static unsigned stage_used;   /* stages drawn from the pool this connection */
 static char history[SLIPPI_HISTORY_MAX][SLIPPI_CODE_MAX + 1];
 
@@ -211,7 +213,7 @@ static void send_selections(void)
 static void stop(int phase)
 {
     if (started) slippi_net_stop();
-    started = sent = 0;
+    started = sent = in_match = 0;
     ui.locked = ui.need_stage = ui.chose_stage = 0;
     ui.hold_z = 0;
     ui.phase = phase;
@@ -655,6 +657,7 @@ int slippi_ui_css(int packed, int trigger, int held)
         }
     }
     if (ui.phase == SLIPPI_PHASE_CONNECTED && ui.locked && sent && slippi_net_remote_ready()) flags |= SLIPPI_UI_START;
+    in_match = (flags & SLIPPI_UI_START) != 0;
     if (ui.locked) flags |= SLIPPI_UI_LOCKED;
     if (!ui.play_zelda) flags |= SLIPPI_UI_SHEIK;
     flags |= sfx;
@@ -667,6 +670,7 @@ void slippi_ui_event(int event, int arg)
     switch (event) {
     case SLIPPI_UI_EV_CSS_ENTER:
         load_user();
+        in_match = 0;
         ui.page = SLIPPI_PAGE_CSS;
         changed();
         break;
@@ -676,7 +680,8 @@ void slippi_ui_event(int event, int arg)
         ui.page = SLIPPI_PAGE_NONE;
         break;
     case SLIPPI_UI_EV_STAGE:
-        if (arg >= 0) {
+        /* Nobody to play once the lid has disconnected us. */
+        if (arg >= 0 && ui.phase == SLIPPI_PHASE_CONNECTED) {
             stage = arg & 0xFFFF;
             alt = (arg >> 16) & 0xFF;
             ui.chose_stage = 1;
@@ -688,6 +693,7 @@ void slippi_ui_event(int event, int arg)
         changed();
         break;
     case SLIPPI_UI_EV_RESULT:
+        in_match = 0;
         ui.won_last = arg;
         ui.need_stage = !arg;
         ui.chose_stage = 0;
@@ -697,11 +703,40 @@ void slippi_ui_event(int event, int arg)
         changed();
         break;
     case SLIPPI_UI_EV_MATCH:
+        in_match = started;
         ui.page = SLIPPI_PAGE_MATCH;
         changed();
         break;
     }
 }
+
+/* Every engine frame, before aptMainLoop. Shutting the lid during a game does
+ * nothing: asleep, this console would leave the opponent waiting. In the menus
+ * it closes the connection first, so that the opponent is told, then sleeps. */
+void slippi_ui_lid_poll(void)
+{
+    int lid = 0;
+    if (started && !in_match) {
+        lid = mp_native_lid();
+        if (lid > 0) {
+            mp_native_log("Slippi UI: disconnected (lid shut)\n");
+            stop(SLIPPI_PHASE_IDLE);
+        }
+    }
+    /* HOME would suspend the game and leave the opponent waiting too. */
+    if (mp_native_refuse_home(started)) {
+        ui.home_note = 120;
+        changed();
+    } else if (ui.home_note && (!started || !--ui.home_note)) {
+        ui.home_note = 0;
+        changed();
+    }
+    /* An unreadable lid would never be seen to shut: sleep as usual. */
+    mp_native_keep_awake(MP_AWAKE_ONLINE, started && lid >= 0);
+}
+
+/* The stage select leaves for the CSS once this is 0 (the lid was shut). */
+int slippi_ui_connected(void) { return ui.phase == SLIPPI_PHASE_CONNECTED; }
 
 int slippi_ui_remote(void)
 {

@@ -96,6 +96,7 @@ static void slippi_stage(void){
     }
     s.scene=8;v->page=SLIPPI_PAGE_CSS;v->phase=SLIPPI_PHASE_CONNECTED;mp_bottom_draw(image.pixels,&s,60,0,0,0,0);
     bottom_stub_others=0;assert(mp_bottom_online_touch(258,198)&&bottom_stub_others==1); /* DISCONNECT */
+    v->home_note=1;save("slippi-home-css",&s,0,0);s.scene=2;save("slippi-home-match",&s,0,0);
     memset(v,0,sizeof(*v));
 }
 int main(void){

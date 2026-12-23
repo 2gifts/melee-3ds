@@ -51,6 +51,7 @@ typedef struct {
     int chat_count;               /* lines in chat_text (newest last) */
     char chat_text[3][64];
     int chat_port[3];             /* 0/1: colour of the sender's port */
+    int home_note;           /* frames left of the refused HOME press's notice */
     unsigned serial;         /* changes whenever anything shown changes */
 } SlippiUiView;
 
@@ -60,6 +61,8 @@ extern const char slippi_ui_keys[SLIPPI_KEYS + 1];
 /* Engine (through the bridge). */
 int slippi_ui_css(int packed, int trigger, int held);   /* packed = ready | ckind << 8 | color << 16 */
 void slippi_ui_event(int event, int arg);
+void slippi_ui_lid_poll(void);                           /* game.c, every frame */
+int slippi_ui_connected(void);                           /* 0 = nobody to pick a stage for */
 int slippi_ui_remote(void);                              /* char | color << 8, or -1 */
 int slippi_ui_text(int line, char *out, int len);       /* top-screen CSS text */
 int slippi_ui_alt(int toggle);                          /* frozen Stadium: toggle (1) / read (0) */

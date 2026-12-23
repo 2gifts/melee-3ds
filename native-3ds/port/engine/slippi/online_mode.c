@@ -48,6 +48,12 @@ void mp_slippi_sss_toggle_alt(void)
     lbAudioAx_80024030(mp_platform_slippi_ui_alt(1) ? 1 : 0);
 }
 
+/* Shutting the lid on the stage select closes the connection. */
+int mp_slippi_sss_abandoned(void)
+{
+    return mp_slippi_css_online() && !mp_platform_slippi_ui_connected();
+}
+
 static void css_enter(GameModeState* state);
 static void css_exit(GameModeState* state);
 static void sss_enter(GameModeState* state);
