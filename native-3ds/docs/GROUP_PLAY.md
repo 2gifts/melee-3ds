@@ -19,8 +19,7 @@ Group play is part of both regular builds (everything unlocked and fresh save), 
 7. [Leaving](#leaving)
 8. [Your save](#your-save)
 9. [Good to know](#good-to-know)
-10. [Known limitations](#known-limitations)
-11. [Troubleshooting](#troubleshooting)
+10. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -68,7 +67,7 @@ the host**, and each console that joins takes the next free port.
 
 ### The stage select
 
-The host's **Stage Selection** rule (Rules → Additional Rules) decides who picks, as on one console:
+The host's **Stage Selection** rule (on the Rules page) decides who picks, as on one console:
 
 - **Any:** any player can pick, and the first pick counts for everyone.
 - **Turns** and **Loser:** one player picks (taking turns, or the loser of the last match). Everyone sees that player's
@@ -147,15 +146,6 @@ Group matches count on your save as Versus matches on one console do:
   normally again once you leave.
 - Keep the consoles close together. Walls and distance weaken the signal; the bars on the bottom screen show how good
   each connection is.
-
-## Known limitations
-
-- **The game freezes briefly while it draws Miis.** Each Mii head on the Available Games list (and your own, on the
-  HOST GAME button) is drawn the first time it is shown. While it is being drawn, the whole game stops for a moment:
-  both screens freeze, the buttons on screen don't respond, and the music pauses. You notice it most when you open
-  the list and several Miis are drawn one after another, but it also happens when a new game appears, when you turn
-  to a page you haven't seen yet, and when you come back to the list a while after leaving it. Wait for the Miis to
-  appear before tapping. Games without a Mii show the Smash emblem and cause no freeze.
 
 ## Troubleshooting
 
