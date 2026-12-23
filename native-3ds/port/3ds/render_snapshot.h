@@ -142,7 +142,7 @@ static inline MPDrawSnapshot *mp_snapshot_draw(MPSnapshotArena *a,const void *ve
         s->layer=mp_snapshot_copy(a,resolve(address,sizeof(MPTextureLayer),ctx),sizeof(MPTextureLayer));
         if(!s->layer) goto fail;
         const uint32_t *layer=s->layer;
-        if(mp_snapshot_word(layer+13)!=MP_FRAGMENT_TINT) {
+        if(!mp_fragment_one_texture(mp_snapshot_word(layer+13))) {
             if(!mp_snapshot_image(a,s,layer,resolve,ctx)) goto fail;
             address=mp_snapshot_word(layer+9);
             s->uv=mp_snapshot_copy(a,resolve(address,(size_t)count*8,ctx),(size_t)count*8);

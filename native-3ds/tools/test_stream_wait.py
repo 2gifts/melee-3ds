@@ -13,6 +13,7 @@ source=adapt(UPSTREAM/'src/sysdolphin/baselib/synth.c').read_text()
 wait=function(source,'while (HSD_Synth_804D7778 != 0)')
 pump=function((ROOT/'port/engine/scheduler.c').read_text(),'void mp_engine_io_poll(void)')
 generated=ROOT/'build/generated/stream_wait.inc'
+generated.parent.mkdir(parents=True,exist_ok=True)
 generated.write_text(pump+'\nstatic void stream_wait(void){'+wait+'}\n')
 exe=ROOT/'build/stream-wait-tests.exe'
 subprocess.run([local_clang(),'-O2','-Wall','-Wextra','-I'+str(generated.parent),str(ROOT/'tests/stream_wait_tests.c'),'-o',str(exe)],check=True)

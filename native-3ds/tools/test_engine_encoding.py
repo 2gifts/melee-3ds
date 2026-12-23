@@ -3,7 +3,7 @@ import subprocess
 from build import ROOT,local_clang
 from engine_encoding import shift_jis_literals
 
-directory=ROOT/'build/encoding-test';directory.mkdir(exist_ok=True)
+directory=ROOT/'build/encoding-test';directory.mkdir(parents=True,exist_ok=True)
 source='''// Ｍ comment stays Unicode
 #include "glyph.h"
 #include <assert.h>

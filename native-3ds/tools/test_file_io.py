@@ -1,7 +1,6 @@
 """Exercise production bounded SD streams against generated disc byte patterns."""
 import subprocess
-from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+from build import ROOT,local_clang
 directory=ROOT/'build/file-io-fixture';directory.mkdir(parents=True,exist_ok=True)
 (directory/'visuals').mkdir(exist_ok=True)
 (directory/'GrIz.dat').write_bytes(b'original fountain')
@@ -15,7 +14,7 @@ for file,name in enumerate(('GmTtAll.usd','MnMaAll.usd','MnSlChr.usd','MnSlMap.u
                             'audio/us/nr_title.ssm','audio/us/nr_select.ssm','audio/us/nr_name.ssm','audio/us/nr_vs.ssm')):
     (directory/name).parent.mkdir(parents=True,exist_ok=True)
     (directory/name).write_bytes((directory/f'asset-{file}.bin').read_bytes())
-cc=ROOT/'.toolchain/llvm-mingw-20260908-ucrt-x86_64/bin/clang.exe'
+cc=local_clang()
 exe=ROOT/'build/file-io-tests.exe'
-subprocess.run([str(cc),'-O2','-Wall','-Wextra',str(ROOT/'tests/file_io_tests.c'),'-o',str(exe)],check=True)
+subprocess.run([cc,'-O2','-Wall','-Wextra',str(ROOT/'tests/file_io_tests.c'),'-o',str(exe)],check=True)
 subprocess.run([str(exe)],cwd=ROOT,check=True)

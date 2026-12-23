@@ -1,7 +1,7 @@
 """Inspect this workspace's Azahar test process using its GDB remote endpoint."""
 import argparse,json,socket,subprocess,weakref
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+from build import ROOT,EXE,local_clang
 def packet(sock,cmd):
     # GDB acknowledgements followed by tiny requests otherwise incur Windows'
     # delayed-ACK/Nagle wait at every read, freezing the guest for seconds.
@@ -27,7 +27,7 @@ def main():
         if args.resume:packet(sock,'c');packet(sock,'D');receive(sock);return
         packet(sock,'g');regs=bytes.fromhex(receive(sock));values=[int.from_bytes(regs[i:i+4],'little') for i in range(0,64,4)]
         symbols=[]
-        text=subprocess.check_output([str(ROOT/'.toolchain/llvm-mingw-20260908-ucrt-x86_64/bin/llvm-nm.exe'),'-n',str(ROOT/'build/game/melee.elf')],text=True)
+        text=subprocess.check_output([str(Path(local_clang()).with_name('llvm-nm'+EXE)),'-n',str(ROOT/'build/game/melee.elf')],text=True)
         for line in text.splitlines():
             parts=line.split()
             if len(parts)==3 and parts[1] in ('T','t') and not parts[2].startswith(('mp_be_fix_','$')):symbols.append((int(parts[0],16),parts[2]))

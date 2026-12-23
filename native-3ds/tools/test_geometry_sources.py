@@ -1,6 +1,8 @@
 """Stress the actual source-snapshot functions with a tracked host allocator.
 
-Built as a 32-bit host program so pointer-to-page arithmetic matches the 3DS.
+Pointer-to-page arithmetic is 32-bit, as on the 3DS, so the harness's static
+arrays need low addresses: a 32-bit program on Windows, a fixed-address one on
+Linux. macOS on Apple silicon has neither; use the Docker image there.
 Write tracking is checked directly: marked writes, unrelated pages, partial
 page comparison, and the rolling backstop for an unmarked write.
 
@@ -8,7 +10,7 @@ Functions are extracted from gx.c, not reimplemented. The small cache owner
 stub supplies deterministic eviction, allocation failure and alias cases.
 Live ARM tests separately compare cached draws against fresh GX decoding.
 """
-import hashlib,json,re,subprocess
+import hashlib,json,os,re,subprocess
 from pathlib import Path
 from build import ROOT,local_clang
 
@@ -154,12 +156,14 @@ def main():
            'source_written_pages_differ','source_pages_volatile','source_mark_volatile','source_untracked_change',
            'source_rolling_verify','source_release','geometry_alloc','source_compare_all','source_valid','source_acquire')
     functions='\n'.join(function(source,n) for n in names)
-    out=ROOT/'build/update15-sources';out.mkdir(exist_ok=True)
+    out=ROOT/'build/update15-sources';out.mkdir(parents=True,exist_ok=True)
     c=out/'test.c';c.write_text(PRE+typedef+'\n'+STATE+functions+TEST)
     exe=out/'test.exe'
-    subprocess.run([local_clang(),'--target=i686-w64-mingw32','-O2','-Wno-pointer-to-int-cast','-I'+str(ROOT/'port/engine'),str(c),'-o',str(exe)],check=True)
+    low=['--target=i686-w64-mingw32'] if os.name=='nt' else ['-fno-pie','-no-pie','-Wno-int-to-pointer-cast','-Wno-int-to-void-pointer-cast']
+    subprocess.run([local_clang(),*low,'-O2','-Wno-pointer-to-int-cast','-I'+str(ROOT/'port/engine'),str(c),'-o',str(exe)],check=True)
     result=json.loads(subprocess.check_output([str(exe)],text=True))
     result['production_functions_sha256']=hashlib.sha256(functions.encode()).hexdigest()
+    (ROOT/'build/update15-qa').mkdir(exist_ok=True)
     (ROOT/'build/update15-qa/source-cache-host.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result))
 
 if __name__=='__main__':main()

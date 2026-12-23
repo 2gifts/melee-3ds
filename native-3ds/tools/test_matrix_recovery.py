@@ -68,9 +68,10 @@ int main(void){
 '''
     production=(ROOT/'port/engine/collision_matrix.c').read_text()
     production=production.replace('#include <sysdolphin/baselib/jobj.h>','')
-    source=ROOT/'build/matrix-recovery-test.c';source.write_text(prefix+production+suffix)
+    source=ROOT/'build/matrix-recovery-test.c';source.parent.mkdir(exist_ok=True)
+    source.write_text(prefix+production+suffix)
     exe=source.with_suffix('.exe')
-    subprocess.run([local_clang(),'-O2','-ffp-contract=off',str(source),'-o',str(exe)],check=True)
+    subprocess.run([local_clang(),'-O2','-ffp-contract=off',str(source),'-lm','-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 
 if __name__=='__main__':main()

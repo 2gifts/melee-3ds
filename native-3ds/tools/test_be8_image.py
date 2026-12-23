@@ -7,7 +7,9 @@ from build import ROOT
 def load_3dsx(path,base=0x100000):
     raw=Path(path).read_bytes()
     magic,header,rel_header,version,flags,code,rodata,data,bss=struct.unpack_from('<4sHH6I',raw)
-    assert (magic,header,rel_header,version,flags)==(b'3DSX',32,8,0,0)
+    assert (magic,rel_header,version,flags)==(b'3DSX',8,0,0) and header in (32,44)
+    # The extended header locates an icon (SMDH), which follows the relocations.
+    end=struct.unpack_from('<I',raw,32)[0] if header==44 else len(raw)
     sizes=[code,rodata,data];rounded=[(n+4095)&~4095 for n in sizes]
     starts=[0,rounded[0],rounded[0]+rounded[1]]
     memory=bytearray(sum(rounded));counts=struct.unpack_from('<6I',raw,header);cursor=header+24
@@ -29,7 +31,7 @@ def load_3dsx(path,base=0x100000):
                         assert subtype in (0,1);value=(address-(base+position))&0xffffffff
                         if subtype==1:value&=0x7fffffff
                     struct.pack_into('<I',memory,position,value);relocated.add(base+position);word+=1
-    assert cursor==len(raw)
+    assert cursor==end
     return memory,[base+s for s in starts],rounded,relocated
 
 def check(linked,built,binary):
@@ -57,6 +59,7 @@ def check(linked,built,binary):
 
 def reproduce_old_crash():
     directory=ROOT/'build/hardware/2026-09-10-startup'
+    if not directory.exists():return 'skipped: no local archive of the crashing build'
     old=ElfImage((directory/'melee-crashed.elf').read_bytes())
     data,starts,sizes,_=load_3dsx(directory/'melee-crashed.3dsx')
     begin=old.symbols['mp_be_fixups_start'][0];end=old.symbols['mp_be_fixups_end'][0]
@@ -71,7 +74,7 @@ def reproduce_old_crash():
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--release',action='store_true');args=ap.parse_args()
     directory=ROOT/('build/game-release' if args.release else 'build/game')
-    binary=ROOT/('dist/hardware-startup-fix/3ds/melee/melee.3dsx' if args.release else 'dist/3ds/melee/melee-development.3dsx')
+    binary=ROOT/('dist/native-alpha/3ds/melee/melee.3dsx' if args.release else 'dist/3ds/melee/melee-development.3dsx')
     result={'old_hardware_crash':reproduce_old_crash(),'fixed_image':check(directory/'melee-linked.elf',directory/'melee.elf',binary)}
     output=ROOT/('build/be8-image-release-test.json' if args.release else 'build/be8-image-smoke-test.json')
     output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))
