@@ -151,6 +151,10 @@ The 3DS plays online as **your Slippi account**, using the `user.json` file that
 
 **During a match:** the controls are the regular port's (see the main README). Each player's name shows under their damage, along with the delay you're playing with. If the connection drops, **DISCONNECTED** appears, the match ends, and you return to the character select screen.
 
+**Closing the lid:** during a match, the console stays awake and the match goes on. While you're searching or connected in the menus, closing the lid disconnects you first, then the console sleeps. When you open it again, you're on the character select screen.
+
+**The HOME button is off** while you're searching, connected or in a match. Pressing it shows "HOME IS UNAVAILABLE DURING ONLINE PLAY". Disconnect to use HOME.
+
 ---
 
 ## How it differs from Slippi on a PC

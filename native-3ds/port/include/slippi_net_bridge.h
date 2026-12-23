@@ -85,9 +85,11 @@ int mp_platform_slippi_net_time_offset_us(void);
  * the SSS; 0x100/0x200/0x400/0x800 = forward/back/error/move sound.
  * ui_event: 1 CSS entered, 2 left to the menus, 3 stage picked (stage |
  * alt << 16, -1 = none), 4 game result (1 won), 5 match scene.
+ * ui_connected: 0 once the connection was closed (the stage select leaves).
  * ui_remote: the opponent's character | colour << 8 once known, else -1. */
 int mp_platform_slippi_ui_css(int packed, int trigger, int held);
 void mp_platform_slippi_ui_event(int event, int arg);
+int mp_platform_slippi_ui_connected(void);
 int mp_platform_slippi_ui_remote(void);
 /* Top-screen CSS text line (0-18, see slippi_ui.c) into buf as SIS-ready bytes;
  * returns its colour: 0 white, 1 gray, 2 red, 3 done (green), 4 waiting (blue). */
