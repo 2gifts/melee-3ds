@@ -27,9 +27,37 @@ int main(void)
     /* the picker: a port, or any console (0xFF in the lobby) */
     CHECK(gr_sss_picker(2) == 2 && gr_sss_picker(0xFF) == -1 && gr_sss_picker(4) == -1);
     CHECK(gr_sss_unk_stage(2) == 3 && gr_sss_unk_stage(0xFF) == 0);
-    /* Turns / Loser: only the picker's console has a cursor; Any: everyone */
-    CHECK(gr_sss_no_cursor(1, 2, 0) && !gr_sss_no_cursor(1, 2, 2) && !gr_sss_no_cursor(1, -1, 0) &&
-          !gr_sss_no_cursor(0, 2, 0));
+    /* Turns / Loser: the picker's console moves the cursor, the others follow it; Any, or no group: everyone's own */
+    CHECK(gr_sss_cursor(1, 3, 2, 2) == GR_SSS_CURSOR_OWN && gr_sss_cursor(1, 3, 2, 0) == GR_SSS_CURSOR_WATCH &&
+          gr_sss_cursor(1, 4, 0, 3) == GR_SSS_CURSOR_WATCH && gr_sss_cursor(1, 0, -1, 0) == GR_SSS_CURSOR_OWN &&
+          gr_sss_cursor(0, 3, 2, 0) == GR_SSS_CURSOR_OWN);
+    /* ... also once the pick passed to everyone; Random and Ordered: no cursor while the host's pick comes */
+    CHECK(gr_sss_cursor(1, 3, -1, 0) == GR_SSS_CURSOR_OWN && gr_sss_cursor(1, 1, 0, 1) == GR_SSS_CURSOR_NONE &&
+          gr_sss_cursor(1, 2, 0, 1) == GR_SSS_CURSOR_NONE);
+    /* the cursor's bytes: never 0 (none), not even at the centre, and close enough for any tile (half of the narrowest is 2.1) */
+    {
+        float v, back, at;
+        CHECK(gr_sss_cursor_pack(-27.0f, GR_SSS_CURSOR_X) == 1 && gr_sss_cursor_pack(0.0f, GR_SSS_CURSOR_X) == 128 &&
+              gr_sss_cursor_pack(27.0f, GR_SSS_CURSOR_X) == 255);
+        CHECK(gr_sss_cursor_pack(-99.0f, GR_SSS_CURSOR_Y) == 1 && gr_sss_cursor_pack(99.0f, GR_SSS_CURSOR_Y) == 255);
+        for (v = -27.0f; v <= 27.0f; v += 0.01f) {
+            CHECK(gr_sss_cursor_unpack(gr_sss_cursor_pack(v, GR_SSS_CURSOR_X), GR_SSS_CURSOR_X, &back) &&
+                  back - v < 0.11f && v - back < 0.11f);
+        }
+        back = 5.0f;
+        CHECK(!gr_sss_cursor_unpack(0, GR_SSS_CURSOR_X, &back) && back == 5.0f);
+        /* following: closer each frame, never past it, there within a dozen frames from one side to the other */
+        at = -27.0f;
+        for (i = 0; i < 12; i++) {
+            v = gr_sss_cursor_follow(at, 27.0f);
+            CHECK(v >= at && v <= 27.0f);
+            at = v;
+        }
+        CHECK(at == 27.0f && gr_sss_cursor_follow(3.0f, 3.0f) == 3.0f);
+    }
+    /* over a stage not drawn here: vanilla keeps the last one selected, a followed cursor selects nothing */
+    CHECK(gr_sss_hover(GR_SSS_CURSOR_OWN, 24, 0, 7) == 7 && gr_sss_hover(GR_SSS_CURSOR_WATCH, 24, 0, 7) == GR_SSS_ICONS);
+    CHECK(gr_sss_hover(GR_SSS_CURSOR_OWN, 24, 2, 7) == 24 && gr_sss_hover(GR_SSS_CURSOR_WATCH, 9, 1, 7) == 9);
     /* the host's Random and Ordered: vanilla's stage select on the host (its save picks at once) */
     CHECK(gr_sss_host_picks(1, 1) && gr_sss_host_picks(1, 2) && !gr_sss_host_picks(1, 3) && !gr_sss_host_picks(0, 1));
     /* Random on a console that is not the host goes to the host */

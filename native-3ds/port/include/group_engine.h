@@ -80,6 +80,9 @@ void mp_group_results_pads(const MpGroupResults* r, const struct MatchEnd* end, 
 /* The stage select patch (tools/group_edits/group_css.py, mnstagesel.c). */
 int mp_group_sss_remote_exit(void);  /* the stage select ended because of another console (read and clear) */
 int mp_group_sss_sent(void);         /* this console already sent its pick (read and clear) */
+/* Each frame, the stage select's cursor position before it is applied (cursor: gr_sss_cursor's answer, picker: the
+ * picker's port, -1 any): the picker's goes to every console, the others' follow it. */
+void mp_group_sss_cursor(int cursor, int picker, float* x, float* y);
 
 /* The character and stage selects' camera (mn_8022BA1C, which turns it by the first C-stick that is tilted, in port
  * order): their camera proc is mp_group_camera_proc. In a group it runs mn_8022BA1C over every console's C-stick, by

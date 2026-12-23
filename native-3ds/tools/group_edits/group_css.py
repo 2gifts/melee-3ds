@@ -955,10 +955,17 @@ HSD_JObj* mp_sss_cursor;           /* the cursor, labelled with its picker's por
                                    * tests read its position */
 static void mp_sss_start_loading(void);
 
-/* Only the picker's console has a cursor and reads its pad here (Turns, Loser, and the host's Random or Ordered). */
-static int mp_sss_no_cursor(void)
+static int mp_sss_rule;            /* the host's Stage Selection rule (it cannot change during the stage select) */
+static int mp_sss_read_rule(void)
 {
-    return gr_sss_no_cursor(mp_group_mode(), mp_sss_picker, mp_platform_slippi_net_local_index());
+    MpGroupLobby l;
+    return mp_group_mode() && mp_platform_group_lobby_get(&l) ? l.rules.stage_sel : 0;
+}
+
+/* Whose cursor this console shows (GR_SSS_CURSOR_*). It reads its pad only for its own. */
+static int mp_sss_cursor_kind(void)
+{
+    return gr_sss_cursor(mp_group_mode(), mp_sss_rule, mp_sss_picker, mp_platform_slippi_net_local_index());
 }
 
 /* The Random icon on a console that is not the host: the host picks the stage from its own save (its Random Stage
@@ -1027,7 +1034,7 @@ static int mp_group_sss_frame(void)
         return 0;
     }
     if (mp_sss_picker != gr_sss_picker(l.sss_picker)) {
-        /* the picker left: the host passed the pick on (its cursor appears on that console only) */
+        /* the picker left: the host passed the pick on (that console moves the cursor now, from where it is) */
         mp_sss_picker = gr_sss_picker(l.sss_picker);
         mnStageSel_804D50A0 = mp_sss_picker;
         if (mp_sss_cursor != NULL) {
@@ -1263,17 +1270,18 @@ FIXES = {
         ('        mnStageSel_804D6CAE = 0x1E;\n',
          '        mnStageSel_804D6CAE = 0x1E;\n        mp_sss_hidden_stage = -1;\n        mp_sss_resolving = 0;\n'
          '        mp_sss_random_sent = 0;\n        mp_sss_picker = sss_data->unk_stage - 1;\n'
+         '        mp_sss_rule = mp_sss_read_rule();\n'
          '        mp_sss_cursor = NULL;\n', 1),
         # Random from a console that is not the host: the host picks (mp_sss_random_to_host).
         ('    mnStageSel_804D6CAE = mnStageSel_802599EC();\n',
          '    if (mp_sss_random_to_host()) {\n        return;\n    }\n    mnStageSel_804D6CAE = mnStageSel_802599EC();\n', 1),
         # One picker (Turns, Loser): its console reads its own pad, pad 0, in place of its port's; the others read none,
-        # and their cursor is hidden.
+        # and their cursor follows the picker's. Random and Ordered: the cursor is hidden until the host's pick comes.
         ('get_pad(mnStageSel_804D50A0)', 'get_pad(mp_group_menu_pad(mnStageSel_804D50A0))', 3),
         ('                do_anim(jobj2, mnStageSel_804D50A0 + 1);\n',
          '                do_anim(jobj2, mnStageSel_804D50A0 + 1);\n                mp_sss_cursor = jobj2;\n', 1),
         ('    if (mnStageSel_804D6CAC < -0x1E) {\n',
-         '    if (mp_sss_no_cursor()) {\n        mnStageSel_804D6CA0 = 0;\n        mnStageSel_804D6CAC = 0;\n'
+         '    if (mp_sss_cursor_kind() != GR_SSS_CURSOR_OWN) {\n        mnStageSel_804D6CA0 = 0;\n        mnStageSel_804D6CAC = 0;\n'
          '        mnStageSel_804D6CAD = 0;\n    }\n'
          '    if (mp_group_mode() && mn_8022F218()) {\n'
          '        /* L+R+Start from any console, the picker or not (vanilla reads every controller for it): B, so everyone\n'
@@ -1286,9 +1294,24 @@ FIXES = {
          '    if (mnStageSel_804D6CAC < -0x1E) {\n', 1),
         ('    jobj = gobj->hsd_obj;\n    if (mnStageSel_804D6CAF != 0) {\n        HSD_JObjSetFlags(jobj, JOBJ_HIDDEN);\n'
          '        return;\n    }\n',
-         '    jobj = gobj->hsd_obj;\n    if (mnStageSel_804D6CAF != 0 || mp_sss_no_cursor()) {\n'
-         '        HSD_JObjSetFlags(jobj, JOBJ_HIDDEN);\n        return;\n    }\n'
-         '    if (mp_group_mode()) {\n        HSD_JObjClearFlags(jobj, JOBJ_HIDDEN);   /* the pick passed to this console */\n    }\n', 1),
+         '    jobj = gobj->hsd_obj;\n    if (mnStageSel_804D6CAF != 0 || cursor == GR_SSS_CURSOR_NONE) {\n'
+         '        HSD_JObjSetFlags(jobj, JOBJ_HIDDEN);\n        return;\n    }\n', 1),
+        ('    int i;\n    HSD_JObj* jobj;\n    u32 unused;\n',
+         '    int i;\n    HSD_JObj* jobj;\n    u32 unused;\n    int cursor = mp_sss_cursor_kind();\n', 1),
+        ('    HSD_JObjSetTranslate(jobj, &sp1C);\n    lb_8000B1CC(jobj, NULL, &sp1C);\n',
+         '    mp_group_sss_cursor(cursor, mp_sss_picker, &sp1C.x, &sp1C.y);\n'
+         '    HSD_JObjSetTranslate(jobj, &sp1C);\n    lb_8000B1CC(jobj, NULL, &sp1C);\n', 1),
+        # A followed cursor over a stage that is not drawn here selects nothing (gr_sss_hover). Such an icon is never
+        # drawn, so nothing else sets up its matrix, and until then it is not at its place on the grid.
+        ('        if (mnStageSel_803F06D0[i].x8 != 0) {\n            lb_8000B1CC(mnStageSel_803F06D0[i].x0, NULL, &sp10);\n',
+         '        if (mnStageSel_803F06D0[i].x8 != 0 || cursor == GR_SSS_CURSOR_WATCH) {\n'
+         '            if (mnStageSel_803F06D0[i].x8 == 0) {\n'
+         '                HSD_JObjSetupMatrix(mnStageSel_803F06D0[i].x0);\n            }\n'
+         '            lb_8000B1CC(mnStageSel_803F06D0[i].x0, NULL, &sp10);\n', 1),
+        ('                    mnStageSel_804D6CAE = i;\n                    return;\n',
+         '                    mnStageSel_804D6CAE =\n'
+         '                        gr_sss_hover(cursor, i, mnStageSel_803F06D0[i].x8, mnStageSel_804D6CAE);\n'
+         '                    return;\n', 1),
         ('void mnStageSel_Scene_OnFrame(void)\n{\n',
          SSS_CODE + 'void mnStageSel_Scene_OnFrame(void)\n{\n    if (mp_group_sss_frame()) {\n        return;\n    }\n', 1),
         ('        sfxBack();\n        gm_801A4B60();\n    }\n    if (mnStageSel_804D6CAF == 2) {\n',

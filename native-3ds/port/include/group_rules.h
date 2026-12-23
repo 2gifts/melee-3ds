@@ -175,8 +175,22 @@ int gr_css_rules_relayout(int old_key, int new_key);
 
 /* The port that picks, as the scene keeps it (-1: any console). */
 int gr_sss_picker(int lobby_picker);
-/* Only the picker's console has a cursor and reads its pad. */
-int gr_sss_no_cursor(int group, int picker, int me);
+/* This console's cursor: its own, moved by its pad (it is the picker, or any console picks); the picker's, followed as it
+ * comes (Turns, Loser: this console's pad does nothing); or none (Random, Ordered: nobody moves one). */
+enum { GR_SSS_CURSOR_OWN, GR_SSS_CURSOR_WATCH, GR_SSS_CURSOR_NONE };
+int gr_sss_cursor(int group, int stage_sel, int picker, int me);
+/* A cursor coordinate (-limit..limit) in one byte, 1..255 (0 is "none": the menu input's value when nothing came), and
+ * back: 1 with `out` filled, 0 for none. */
+#define GR_SSS_CURSOR_X 27.0f     /* the stage select keeps its cursor within these */
+#define GR_SSS_CURSOR_Y 19.0f
+int gr_sss_cursor_pack(float v, float limit);
+int gr_sss_cursor_unpack(int packed, float limit, float *out);
+/* A followed cursor's next coordinate: halfway to the picker's each frame, so uneven updates look smooth. */
+float gr_sss_cursor_follow(float at, float target);
+/* The icon selected when the cursor is over `icon` (unlock: its state here, 0: not drawn). Vanilla passes over an icon
+ * that is not drawn and keeps the last one selected; following another console's cursor, nothing is selected instead
+ * (GR_SSS_ICONS), so the outline does not stay on a stage the picker has left. */
+int gr_sss_hover(int cursor, int icon, int unlock, int selected);
 /* The Random icon on a console that is not the host: the host picks the stage. */
 int gr_sss_random_to_host(int group, int lob_ok, int host);
 
