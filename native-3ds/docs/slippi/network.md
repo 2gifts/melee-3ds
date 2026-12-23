@@ -293,7 +293,7 @@ What the Azahar runs show:
   - With it, the longest wait was 0.26 s in the first of three games and at most 0.06 s after that. No desyncs.
   - The splash plays for 2.4 s. Its scene setup takes 0.56 s in the first game and 0.02 s once its files are in RAM.
   - `game.log` has the times: `Slippi load: match files ready`, `splash set up`, `splash played`.
-- **Reading ahead and loading behind the splash (2026-12-23, measured in Azahar only):** the first match of a session took about 0.9 s longer to load than a rematch.
+- **Reading ahead and loading behind the splash (2026-12-23):** the first match of a session took about 0.9 s longer to load than a rematch.
   - Opening Direct queues the 13 files every match needs (0.8 MB, `slippi_ahead_shared`). They stay in RAM until Direct is left.
   - Each fighter's sound bank follows once its player has locked in. The fighters' other files were already preloaded here by the engine (`mp_slippi_css_frame`).
   - The stage, its sounds and Stadium's transformations are read while the VS splash plays (`slippi_ahead_stage`), instead of before and after it.
@@ -307,8 +307,17 @@ What the Azahar runs show:
     | Later match, new fighter, opponent locks in first | 0.55 s | - | - | 0.12 s |
 
   - Confirming the code already locks in, so the opponent's fighter can load early only from the second game on.
-  - **What the PC sees:** both sides play the 2.4 s animation, so the PC waits for whatever the 3DS loads before and after it, less its own load. That was 0.1-0.4 s in the four games without a splash (3DS load plus its wait for the PC, minus 2.4 s; one PC). Without a 3DS splash the PC never waited. Expect no wait when the PC locks in first and up to about 0.35 s in a first match; not yet checked on hardware.
-  - If that is too long, the 3DS could shorten its splash by the time it spent loading.
+  - **On hardware (New 3DS vs PC on LAN, four games, no desyncs).** 3DS load without the animation, then its wait for the PC at the start:
+
+    | Game | 3DS load | Waited for the PC |
+    |---|---|---|
+    | First match | 0.17 s | 0.87 s |
+    | New fighter, PC locks in second | 0.22 s | 0.19 s |
+    | New fighter, PC locks in first | 0.12 s | 0.56 s |
+    | New fighter, PC locks in second | 0.20 s | 2.77 s |
+
+    The PC was the slower side each time. With the splash only, a first match took 1.0 s and a new fighter 0.45 s; without a splash a first match took 0.43 s.
+  - The PC would wait only if it loaded faster than that. Its fastest load so far was about 0.1 s after its splash. The 2.77 s is unexplained. Pokemon Stadium is not tested yet.
   - `game.log`: `Slippi load: read ahead <file>`.
   - An earlier background reader was removed on October 3 because the opponent's selections went missing. The first-connection race above was fixed an hour later and has the same symptom, so check first connections after boot.
 - **Time sync:** the 3DS pads at exactly 60 Hz against Dolphin's 59.94 Hz, so on LAN it drops one frame about every 12 s (`dropping 1 frames`). This is expected and matches what Dolphin does when it is ahead.
