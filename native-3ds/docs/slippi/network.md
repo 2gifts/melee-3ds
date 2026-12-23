@@ -283,11 +283,34 @@ What the Azahar runs show:
   - The boot prefetch only runs for `auto_match`, so the menu flow had nothing in RAM.
 - **Fixes:**
   - **Empty player slots** no longer preload the template's fighter. Young Link's five files (about 3 MB, 1.1 s) had been loaded for nobody in every game. Fixed in `mp_slippi_prepare_match_files`.
-  - **VS splash is off.** This saves 6-8 opens plus the scene itself.
+  - **VS splash off.** This saved 6-8 opens plus the scene itself. It is on again, see below.
   - **Keep on read** (`file_io.c`, `keep_file`): during a match load (match ready to frame 120), each file except .hps streams of at most 3 MB is read whole on its first open and kept.
     - The cache holds up to 10 MB and evicts least recently used files, but never one the current load used.
     - Nothing is kept if fewer than 12 MB of the heap would remain. Run 10 peaked at 65 MB used of 86 MB.
   - **Result:** in the emulator, the second game against the same opponent opens no files during the scene preload (158 ms, down from 976 ms). Only the stage's sound bank and music are opened.
+- **VS splash on again (2026-12-23, New 3DS vs PC on LAN):**
+  - Without it, the 3DS was ready in under 0.5 s and then waited 2.0-2.6 s for the PC in each of four games.
+  - With it, the longest wait was 0.26 s in the first of three games and at most 0.06 s after that. No desyncs.
+  - The splash plays for 2.4 s. Its scene setup takes 0.56 s in the first game and 0.02 s once its files are in RAM.
+  - `game.log` has the times: `Slippi load: match files ready`, `splash set up`, `splash played`.
+- **Reading ahead and loading behind the splash (2026-12-23, measured in Azahar only):** the first match of a session took about 0.9 s longer to load than a rematch.
+  - Opening Direct queues the 13 files every match needs (0.8 MB, `slippi_ahead_shared`). They stay in RAM until Direct is left.
+  - Each fighter's sound bank follows once its player has locked in. The fighters' other files were already preloaded here by the engine (`mp_slippi_css_frame`).
+  - The stage, its sounds and Stadium's transformations are read while the VS splash plays (`slippi_ahead_stage`), instead of before and after it.
+  - The existing SD reader thread reads 64 KB a frame, and only while the engine has no disc request of its own (`mp_native_file_ahead_tick`, `file_io.c`). When both players are locked in, whatever is unfinished is dropped (`mp_native_file_ahead_stop`).
+  - Battle animations and the match's sound banks are held back until the splash is up (`mp_slippi_load_held`), so the splash waits only for the opponent's model, costume and effects. The match setup still waits for everything.
+  - Load time without the 2.4 s animation, fake peer, SD slowed to 10 ms an open and 8 MB/s (much slower than the console, so compare the columns only):
+
+    | | No splash | Splash only | Read ahead | Read ahead + held back |
+    |---|---|---|---|---|
+    | First match | 2.00 s | 2.17 s | 1.02 s | 0.35 s |
+    | Later match, new fighter, opponent locks in first | 0.55 s | - | - | 0.12 s |
+
+  - Confirming the code already locks in, so the opponent's fighter can load early only from the second game on.
+  - **What the PC sees:** both sides play the 2.4 s animation, so the PC waits for whatever the 3DS loads before and after it, less its own load. That was 0.1-0.4 s in the four games without a splash (3DS load plus its wait for the PC, minus 2.4 s; one PC). Without a 3DS splash the PC never waited. Expect no wait when the PC locks in first and up to about 0.35 s in a first match; not yet checked on hardware.
+  - If that is too long, the 3DS could shorten its splash by the time it spent loading.
+  - `game.log`: `Slippi load: read ahead <file>`.
+  - An earlier background reader was removed on October 3 because the opponent's selections went missing. The first-connection race above was fixed an hour later and has the same symptom, so check first connections after boot.
 - **Time sync:** the 3DS pads at exactly 60 Hz against Dolphin's 59.94 Hz, so on LAN it drops one frame about every 12 s (`dropping 1 frames`). This is expected and matches what Dolphin does when it is ahead.
 
 ## Open issues

@@ -27,6 +27,19 @@ unsigned mp_platform_slippi_sd_stat(int which);
 unsigned mp_platform_slippi_prefetch_hits(void);
 /* 0: files cached so far, 1: KB cached. */
 unsigned mp_platform_slippi_prefetch_stat(int which);
+/* Reading ahead on the online CSS and VS splash, in the background (file_io.c):
+ * the files every match needs; a fighter's sounds; the stage; once a frame (idle: no disc request
+ * of the engine's own); finish the file in progress; the match load starts, drop
+ * what is unfinished; online play is left. */
+void mp_platform_slippi_ahead_shared(void);
+void mp_platform_slippi_ahead_sounds(int character);
+void mp_platform_slippi_ahead_stage(int stage);
+void mp_platform_slippi_ahead_tick(int idle);
+void mp_platform_slippi_ahead_drain(void);
+void mp_platform_slippi_ahead_stop(void);
+void mp_platform_slippi_ahead_end(void);
+/* The files the stage opens during the match, now unless they are in RAM. */
+void mp_platform_slippi_stage_extras(int stage);
 
 /* ---- replay playback (port/engine/slippi/replay.c) ---- */
 struct Fighter;
@@ -65,6 +78,11 @@ void mp_slippi_record_online_end(void);
 int mp_slippi_online_take_match(void);
 int mp_slippi_online_local_index(void);
 void mp_slippi_prepare_match_files(const unsigned char* info);
+/* Set from the online CSS's exit until the VS splash is up: battle animations
+ * and sound banks are not read, so the splash does not wait for them. */
+extern int mp_slippi_load_held;
+void mp_slippi_load_release(void);
+void mp_slippi_sounds_resume(void);   /* lbaudio_ax.c */
 struct PlayerInitData;
 int mp_slippi_css_online(void);
 int mp_slippi_css_frame(int ready, struct PlayerInitData* local, struct PlayerInitData* remote,
@@ -81,6 +99,8 @@ int mp_slippi_online_delay(void);
 void mp_slippi_hud_init(void);
 void mp_slippi_hud_message(int kind);
 void mp_slippi_splash_text(void);
+void mp_slippi_splash_frame(void);
+void mp_slippi_load_mark(const char* what);   /* a "Slippi load:" timing line in the log */
 void mp_slippi_css_sheik(int sheik);
 void mp_slippi_sss_toggle_alt(void);
 int mp_slippi_sss_abandoned(void);   /* the connection was closed: leave for the CSS */
