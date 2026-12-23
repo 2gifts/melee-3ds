@@ -521,8 +521,9 @@ void mp_slippi_online_frame_begin(void)
     on.desync_local[idx].checksum = compute_checksum();
 
     if (frame != 0 && !on.desync_shown) {
-        int cf = mp_platform_slippi_net_remote_checksum_frame();
-        u32 remote = mp_platform_slippi_net_remote_checksum_value();
+        u8 remote_be[4];
+        int cf = mp_platform_slippi_net_remote_checksum(remote_be);
+        u32 remote = be32(remote_be);
         int k;
         if (cf > UNFREEZE_FRAME && cf <= on.stable_finalized) {
             for (k = 0; k < DESYNC_ENTRIES; k++) {
