@@ -18,6 +18,8 @@ typedef unsigned char GrByte;
 #define GR_ICONS 0x19             /* the character select's fighter icons; sel_icon at or above this is none */
 #define GR_NO_TAG 0x78            /* a door's name tag slot when it has none */
 #define GR_PAD_A 0x0100           /* HSD_PAD_A, PAD_BUTTON_A */
+#define GR_PAD_R 0x0020           /* HSD_PAD_R */
+#define GR_PAD_L 0x0040           /* HSD_PAD_L */
 #define GR_PAD_START 0x1000       /* PAD_BUTTON_START */
 #define GR_TOKEN_REMOTE_HELD 5    /* a token (puck) held by another console (one held by a cursor here is port + 1) */
 #define GR_DOOR_BYTES 15          /* a door as the character select compares it: kind, fighter, costume, team, level,
@@ -236,6 +238,26 @@ int gr_choose_opens_list(int listing, int reopened);
  * console shows them only while its own port holds the pause. Asked each time the legend is drawn, so a pause taken
  * later by someone else (the dropped pauser's pause ends, another port pauses) is asked about afresh. */
 int gr_pause_legend_shown(int group, int me, int pauser);
+/* Pause pictures (port/engine/pause_shot.c): only the pauser takes them, so in a group only the console whose port holds
+ * the pause. `online`: a Slippi online match is running (a group match runs on one too); outside a group it has none. */
+int gr_pause_shot_allowed(int online, int group, int me, int pauser);
+
+/* The shooter's own pads while its picture is taken and copied to the memory card ("saving" here; the 3D picture may still
+ * be saving in the background after that). The match must stay paused until that is over, and on every console alike. Only the pauser can unpause and the pauser is the shooter, so
+ * it is enough that its console sends no Start meanwhile: all consoles play the same pads and stay paused together.
+ * L+R+A+Start still goes out (quitting the match works, as on one console). A Start pressed while saving is
+ * dropped until it is let go, so it does not unpause late. */
+typedef struct GrShotPad {
+    int saving;          /* a picture is being taken or saved */
+    int since;           /* the first frame whose pad was held back for it */
+    int frame;           /* the last frame seen */
+    int swallowed;       /* Start was dropped and is still down */
+} GrShotPad;
+/* Each frame, before the pad is sent: the buttons to send. */
+unsigned gr_shot_pad(GrShotPad* s, int saving, int frame, unsigned buttons);
+/* 1 once every pad sent before the picture has been played (each arrives `delay` frames after it was sent): from here on
+ * no unpause can come in. The picture is taken only then. */
+int gr_shot_held(const GrShotPad* s, int delay);
 
 /* ================= the results screen (results_rules.c) ================= */
 

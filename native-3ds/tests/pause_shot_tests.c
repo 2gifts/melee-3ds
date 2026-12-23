@@ -11,14 +11,14 @@
 /* ---- When a picture is taken ---- */
 static unsigned run_prepare(MPShot* s)
 {
-    unsigned a = mp_shot_paused_frame(s, 1);
+    unsigned a = mp_shot_paused_frame(s, 1, 1);
     assert(a == (MP_SHOT_HIDE | MP_SHOT_BEGIN) && s->state == MP_SHOT_PREPARE);
     assert(mp_shot_tick(s, 1, MP_SHOT_PENDING, 0) == 0);
     for (unsigned i = 1; i < MP_SHOT_SETTLE; ++i) {
-        assert(mp_shot_paused_frame(s, 1) == 0); /* presses meanwhile are ignored */
+        assert(mp_shot_paused_frame(s, 1, 1) == 0); /* presses meanwhile are ignored */
         assert(mp_shot_tick(s, 1, MP_SHOT_PENDING, 0) == 0);
     }
-    return mp_shot_paused_frame(s, 0);
+    return mp_shot_paused_frame(s, 0, 1);
 }
 /* The game stays paused from the press until the memory card copy is done. */
 static void hold_tests(void)
@@ -26,7 +26,7 @@ static void hold_tests(void)
     MPShot s = {0};
     unsigned actions;
     assert(!mp_shot_holds_pause(&s));
-    mp_shot_paused_frame(&s, 0);
+    mp_shot_paused_frame(&s, 0, 1);
     assert(!mp_shot_holds_pause(&s)); /* paused, no picture: Start works */
     assert(run_prepare(&s) == MP_SHOT_MARK && mp_shot_holds_pause(&s));
     mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0);
@@ -38,7 +38,7 @@ static void hold_tests(void)
     mp_shot_saved(&s);
     assert(!mp_shot_holds_pause(&s));
     /* While settling; quitting the match then lets go. */
-    mp_shot_paused_frame(&s, 1);
+    mp_shot_paused_frame(&s, 1, 1);
     assert(s.state == MP_SHOT_PREPARE && mp_shot_holds_pause(&s));
     mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0);
     assert(!mp_shot_holds_pause(&s));
@@ -49,6 +49,14 @@ static void hold_tests(void)
     assert(run_prepare(&s) == MP_SHOT_MARK);
     for (unsigned i = 0; i < MP_SHOT_TIMEOUT; ++i) mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0);
     assert(!mp_shot_holds_pause(&s));
+    /* In a group: no mark, however long it takes, until no unpause can be on its way. */
+    mp_shot_paused_frame(&s, 1, 0);
+    for (unsigned i = 0; i < 3 * MP_SHOT_SETTLE; ++i) {
+        assert(mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0) == 0);
+        assert(mp_shot_paused_frame(&s, 0, 0) == 0 && s.state == MP_SHOT_PREPARE);
+    }
+    assert(mp_shot_paused_frame(&s, 0, 1) == MP_SHOT_MARK);
+    mp_shot_tick(&s, 1, MP_SHOT_FAILED, 0);
     /* Camera Mode freezes the match itself. */
     mp_shot_camera_frame(&s, &actions);
     assert(mp_shot_busy(&s) && !mp_shot_holds_pause(&s));
@@ -58,7 +66,7 @@ static void state_tests(void)
 {
     MPShot s = {0};
     /* No press, nothing happens. */
-    assert(mp_shot_paused_frame(&s, 0) == 0 && !mp_shot_busy(&s));
+    assert(mp_shot_paused_frame(&s, 0, 1) == 0 && !mp_shot_busy(&s));
     assert(mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0) == 0);
 
     /* Paused throughout: mark after the settle frames, then shutter, restore, save. */
@@ -67,28 +75,28 @@ static void state_tests(void)
     unsigned a = mp_shot_tick(&s, 1, MP_SHOT_CAPTURED, 1);
     assert(a == (MP_SHOT_END | MP_SHOT_SHUTTER | MP_SHOT_SAVE_CARD | MP_SHOT_RESTORE | MP_SHOT_TIMERS));
     assert(s.state == MP_SHOT_SAVE && mp_shot_busy(&s));
-    assert(mp_shot_paused_frame(&s, 1) == 0); /* still busy saving */
+    assert(mp_shot_paused_frame(&s, 1, 1) == 0); /* still busy saving */
     mp_shot_saved(&s);
     assert(!mp_shot_busy(&s));
 
     /* At a low frame rate several updates run before each drawn frame: only
      * the drawn ones settle, as 3D comes on between them. */
-    assert(mp_shot_paused_frame(&s, 1) == (MP_SHOT_HIDE | MP_SHOT_BEGIN));
+    assert(mp_shot_paused_frame(&s, 1, 1) == (MP_SHOT_HIDE | MP_SHOT_BEGIN));
     for (unsigned drawn = 0; drawn < MP_SHOT_SETTLE; ++drawn) {
-        for (unsigned i = 0; i < 8; ++i) assert(mp_shot_paused_frame(&s, 0) == 0);
+        for (unsigned i = 0; i < 8; ++i) assert(mp_shot_paused_frame(&s, 0, 1) == 0);
         assert(mp_shot_tick(&s, 1, MP_SHOT_PENDING, 0) == 0);
     }
-    assert(mp_shot_paused_frame(&s, 0) == MP_SHOT_MARK);
-    for (unsigned i = 0; i < 8; ++i) assert(mp_shot_paused_frame(&s, 0) == 0); /* marked once */
+    assert(mp_shot_paused_frame(&s, 0, 1) == MP_SHOT_MARK);
+    for (unsigned i = 0; i < 8; ++i) assert(mp_shot_paused_frame(&s, 0, 1) == 0); /* marked once */
     assert(mp_shot_tick(&s, 1, MP_SHOT_FAILED, 0) == (MP_SHOT_END | MP_SHOT_RESTORE));
 
     /* The pause ended (match quit) before the mark: dropped, no sound, overlay not restored. */
-    a = mp_shot_paused_frame(&s, 1);
+    a = mp_shot_paused_frame(&s, 1, 1);
     assert(a == (MP_SHOT_HIDE | MP_SHOT_BEGIN));
     a = mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0);
     assert(a == MP_SHOT_END && !mp_shot_busy(&s));
     /* ... the timers it hid come back (the pause had shown them). */
-    mp_shot_paused_frame(&s, 1);
+    mp_shot_paused_frame(&s, 1, 1);
     assert(mp_shot_tick(&s, 0, MP_SHOT_PENDING, 1) == (MP_SHOT_END | MP_SHOT_TIMERS));
 
     /* The pause ended after the mark: the picture is kept and the shutter plays,
@@ -112,7 +120,7 @@ static void state_tests(void)
     unsigned actions;
     assert(mp_shot_camera_frame(&s, &actions) == 1 && actions == MP_SHOT_BEGIN);
     assert(mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0) == 0); /* not "unpaused": frozen by Camera Mode */
-    assert(mp_shot_paused_frame(&s, 1) == 0);
+    assert(mp_shot_paused_frame(&s, 1, 1) == 0);
     for (unsigned i = 1; i < MP_SHOT_SETTLE; ++i) {
         assert(mp_shot_camera_frame(&s, &actions) == 1 && !actions);
         assert(mp_shot_tick(&s, 0, MP_SHOT_PENDING, 0) == 0);
@@ -437,11 +445,13 @@ static void image_tests(void)
 
 static void allowed_tests(void)
 {
-    assert(mp_shot_pause_allowed(1, 0));
-    assert(!mp_shot_pause_allowed(0, 0));
-    assert(!mp_shot_pause_allowed(1, 1)); /* a Slippi match */
-    assert(!mp_shot_pause_allowed(0, 1));
-    puts("Allowed: the regular pause screen, never in an online match");
+    assert(mp_shot_pause_allowed(1, 0, 0));
+    assert(!mp_shot_pause_allowed(0, 0, 0));
+    assert(!mp_shot_pause_allowed(1, 1, 0)); /* a Slippi match */
+    assert(!mp_shot_pause_allowed(0, 1, 0));
+    assert(mp_shot_pause_allowed(1, 1, 1)); /* a group's match runs on the online driver */
+    assert(!mp_shot_pause_allowed(0, 1, 1));
+    puts("Allowed: the regular pause screen, never in a Slippi match");
 }
 
 int main(void)

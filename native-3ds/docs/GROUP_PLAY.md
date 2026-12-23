@@ -89,6 +89,11 @@ Every console runs the same match in step. The game waits for the slowest consol
 
 - **Sudden death** and **Teams** work as usual.
 - If a player's console disconnects or leaves during a match, **their fighter becomes a CPU** and the match goes on.
+- **Pausing** pauses every console. Only the player who paused can move the camera, unpause or end the match.
+- **Pictures:** the player who paused can take a 3D picture, with **Z** or the **SHOOT** button on their bottom screen, as
+  when playing alone. It is saved on their console only. The match stays paused for everyone while the picture is
+  taken and copied to the memory card: the screens may freeze for a moment, and START does nothing until then. The 3D
+  picture may still be saving to the SD card in the background when the match goes on.
 - After the match, every console shows **"The winner is..."** and the results together, with each player's name under
   their window. The results move on when every player has pressed through them. Then everyone returns to the lobby
   for the next match.

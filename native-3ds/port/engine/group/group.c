@@ -629,6 +629,32 @@ int mp_group_pause_legend(int pauser)
     return gr_pause_legend_shown(mp_group_in_match(), mp_slippi_online_local_index(), pauser);
 }
 
+int mp_group_pause_shot(int pauser)
+{
+    return gr_pause_shot_allowed(mp_slippi_online_active(), mp_group_in_match(), mp_slippi_online_local_index(), pauser);
+}
+
+static GrShotPad shot_pad;
+
+unsigned mp_group_shot_pad(int frame, unsigned buttons)
+{
+    int was = shot_pad.swallowed, saving = shot_pad.saving;
+    unsigned sent = gr_shot_pad(&shot_pad, mp_pause_shot_saving(), frame, buttons);
+    if (shot_pad.saving != saving) {
+        logf_(saving ? "Group: the picture is done at frame %d (since %d)\n" : "Group: taking a picture from frame %d\n",
+              frame, shot_pad.since);
+    }
+    if (shot_pad.swallowed && !was) {
+        logf_("Group: Start at frame %d not sent: a picture is being saved\n", frame, 0);
+    }
+    return sent;
+}
+
+int mp_group_shot_held(void)
+{
+    return !mp_group_in_match() || gr_shot_held(&shot_pad, mp_slippi_online_delay());
+}
+
 /* The console's name over that port's damage display, as the game's text bytes (a UTF-8 name would be misread: kana
  * and accented letters go through the shared converter, port/3ds/name_text.c). */
 int mp_group_hud_name(int port, char* name, int size)

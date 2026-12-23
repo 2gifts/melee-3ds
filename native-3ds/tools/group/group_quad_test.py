@@ -7,6 +7,9 @@ the match with L+R+A+Start, every console records the match (record=1) and the r
 carry on, turn that player into a level 3 CPU at the same frame, and still produce identical records.
 --pause-kill N:FRAME makes console N pause the match at FRAME and stops it while the match is paused: only the console
 that paused can unpause, so the others must press Start for its port (group.c) and still reach the host's end.
+--pause-shot N:FRAME makes console N pause the match at FRAME, take a picture 40 frames later and tap Start from then on:
+the match must stay paused on every console until the memory card copy is done, go on together (the 3D picture may still
+be saving), and give identical records.
 
     docker/emu-test.sh run tools/group/group_quad_test.py [--players 4] [--end-frame 600] [--kill 3:20]
 Four emulated consoles are CPU bound: this checks determinism, not timing.
@@ -37,6 +40,7 @@ def main():
     ap.add_argument('--seconds', type=float, default=1500)
     ap.add_argument('--kill', default='', help='N:SECONDS, stop console N that long after all matches started')
     ap.add_argument('--pause-kill', default='', help='N:FRAME, console N pauses at FRAME and is stopped while paused')
+    ap.add_argument('--pause-shot', default='', help='N:FRAME, console N pauses at FRAME and takes a picture')
     ap.add_argument('--timeout-ms', type=int, default=60000, help='group.ini timeout_ms (the real default is 2000; emulation stalls longer)')
     ap.add_argument('--port', type=int, default=47010)
     ap.add_argument('--dsx', default=os.environ.get('MELEE_DSX') or str(ROOT / 'dist/3ds/melee/melee-development.3dsx'))
@@ -52,6 +56,11 @@ def main():
     if args.pause_kill:
         who, frame = args.pause_kill.split(':')
         pause_kill = (int(who), int(frame))
+
+    pause_shot = None
+    if args.pause_shot:
+        who, frame = args.pause_shot.split(':')
+        pause_shot = (int(who), int(frame))
 
     out = OUT / 'quad'
     if out.exists():
@@ -69,6 +78,8 @@ def main():
             lines.append(f'test_end_frame={args.end_frame}')
         if pause_kill and i == pause_kill[0] - 1:
             lines.append(f'test_pause_frame={pause_kill[1]}')
+        if pause_shot and i == pause_shot[0] - 1:
+            lines += [f'test_pause_frame={pause_shot[1]}', f'test_shot_frame={pause_shot[1] + 40}']
         (sd / 'slippi' / 'config.ini').write_text('\n'.join(lines) + '\n')
         group = ['udp=1', f'port={args.port}', f'delay={args.delay}', f'auto_players={n}', f'timeout_ms={args.timeout_ms}']
         (sd / 'slippi' / 'group.ini').write_text('\n'.join(group) + '\n')
@@ -142,6 +153,19 @@ def main():
             seen = path.exists() and want in path.read_text(errors='replace')
             print(f"{s['name']}: pressed Start for the paused, dropped port: {'yes' if seen else 'NO'}")
             ok = ok and seen
+    if pause_shot:
+        logs = {s['name']: (out / f"{s['name']}-game.log").read_text(errors='replace') for s in sides}
+        shooter = f'p{pause_shot[0]}'
+        checks = {'took a picture': 'Group: taking a picture' in logs[shooter],
+                  'saved the 3D picture': 'Pause picture: saved' in logs[shooter],
+                  'held Start back meanwhile': 'not sent: a picture is being saved' in logs[shooter],
+                  'was done before the end': 'Group: the picture is done' in logs[shooter],
+                  'was the only console to': all('icture' not in t for n, t in logs.items() if n != shooter),
+                  'desynced nobody': all('DESYNC' not in t and 'disconnected at' not in t for t in logs.values())}
+        for what, passed in checks.items():
+            print(f"{shooter} {what}: {'yes' if passed else 'NO'}")
+            ok = ok and passed
+        print('\n'.join(l for l in logs[shooter].splitlines() if 'icture' in l or 'Long engine frame' in l)[-2500:])
     for s in sides:
         path = out / f"{s['name']}-game.log"
         if path.exists():
