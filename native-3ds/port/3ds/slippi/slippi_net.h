@@ -84,9 +84,10 @@ int slippi_send_pad(int frame, const unsigned char *pad, int checksum_frame, uns
 int slippi_remote_pad(int frame, unsigned char *out);
 /* Newest remote frame received this game (0 = none). */
 int slippi_latest_remote_frame(void);
-/* Latest remote checksum pair from the pad header. */
-int slippi_remote_checksum_frame(void);
-unsigned slippi_remote_checksum(void);
+/* Latest remote checksum pair from the pad header: returns the frame (0 = none
+ * yet) and stores that frame's checksum. One call, since the network thread
+ * replaces the pair with every packet. */
+int slippi_remote_checksum(unsigned *checksum);
 /* Dolphin CalcTimeOffsetUs: positive = we are ahead of the opponent. */
 int slippi_time_offset_us(void);
 /* Last pad round trip (pad sent -> ack), microseconds. */

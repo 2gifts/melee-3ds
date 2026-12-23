@@ -118,11 +118,12 @@ int slippi_selftest_run(void)
                 sp_log("selftest: remote pad mismatch at frame %d: %02x %02x %02x %02x %02x %02x %02x %02x", frame, remote[0], remote[1],
                        remote[2], remote[3], remote[4], remote[5], remote[6], remote[7]);
         }
-        int cf = slippi_net_remote_checksum_frame();
+        unsigned checksum;
+        int cf = slippi_remote_checksum(&checksum);
         if (cf > 0 && cf != last_checked_cf) {
             last_checked_cf = cf;
             ++checked_checksums;
-            if (slippi_net_remote_checksum_value() != slippi_test_checksum(cf)) ++bad_checksums;
+            if (checksum != slippi_test_checksum(cf)) ++bad_checksums;
         }
         int ping = slippi_ping_us();
         if (ping > 0) { ping_sum += ping; ++ping_n; if (ping > ping_max) ping_max = ping; }

@@ -154,12 +154,13 @@ int main(int argc, char **argv)
         if (frame - latest > max_ahead) max_ahead = frame - latest;
         int ping = slippi_ping_us();
         if (ping > 0) { ping_sum += ping; ++ping_n; }
+        unsigned checksum;
+        int checksum_frame = slippi_remote_checksum(&checksum);
         if (frame % 60 == 0)
             sp_log("peer: frame %d: latest remote %d (ahead %d), ping %.1f ms, offset %d us, halts %d, rx %d gaps %d stale %d, remote checksum %d/0x%08x %s",
                    frame, latest, frame - latest, ping / 1000.0, slippi_time_offset_us(), halts, slippi_stat(SLIPPI_STAT_PAD_PACKETS_RECEIVED),
-                   slippi_stat(SLIPPI_STAT_PAD_GAPS), slippi_stat(SLIPPI_STAT_PAD_PACKETS_STALE), slippi_remote_checksum_frame(),
-                   slippi_remote_checksum(),
-                   slippi_remote_checksum_frame() <= 0 || slippi_remote_checksum() == slippi_test_checksum(slippi_remote_checksum_frame()) ? "ok" : "BAD");
+                   slippi_stat(SLIPPI_STAT_PAD_GAPS), slippi_stat(SLIPPI_STAT_PAD_PACKETS_STALE), checksum_frame,
+                   checksum, checksum_frame <= 0 || checksum == slippi_test_checksum(checksum_frame) ? "ok" : "BAD");
         ++frame;
     }
     }

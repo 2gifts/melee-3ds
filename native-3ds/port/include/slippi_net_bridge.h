@@ -67,10 +67,11 @@ void mp_platform_slippi_net_new_game(void);
  *  3 DISCONNECTED (also after 420 consecutive skips, Dolphin's 7 s stall rule). */
 int mp_platform_slippi_net_send_inputs(int frame, int delay, int finalized_frame, unsigned checksum,
                                        const unsigned char *local_pad12, unsigned char *remote_pad12_out);
-/* Legacy: returns the remote checksum frame; the pointer is ignored. */
-int mp_platform_slippi_net_remote_checksum(int *unused_must_be_null);
-int mp_platform_slippi_net_remote_checksum_frame(void);
-unsigned mp_platform_slippi_net_remote_checksum_value(void);
+/* The opponent's newest checksum: returns its frame (0 = none yet) and writes
+ * that frame's checksum to out4 (BE). Both in one call: the network thread can
+ * replace the pair at any time, and a frame with another frame's checksum
+ * looks like a desync. */
+int mp_platform_slippi_net_remote_checksum(unsigned char *out4);
 int mp_platform_slippi_net_ping_ms(void);
 /* 0-255, unpredictable: byte 8 of each local pad (see slippi_seed.h). */
 int mp_platform_slippi_net_random_byte(void);

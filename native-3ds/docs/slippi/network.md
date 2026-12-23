@@ -150,7 +150,7 @@ Both peers log the block's CRC32 so their blocks can be compared. In the tests t
 - `start`, `status`, `error`, `poll`, `stop`;
 - `local_index`, `set_selections`, `remote_ready`, `match_block`, `new_game`;
 - `send_inputs`;
-- `remote_checksum_frame` / `remote_checksum_value`, `ping_ms`.
+- `remote_checksum` (the frame and its value in one call), `ping_ms`.
 
 Status codes:
 
