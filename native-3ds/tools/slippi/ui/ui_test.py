@@ -271,7 +271,7 @@ def main():
             touch(126 + 36, 187 + 11)          # CHAT pill
             patient(capture, 'chat-bottom')
             touch(160, 205)                    # outside the pills: back
-            s = wait_scene(2, 8, timeout=120)   # no VS splash: straight to the match
+            s = wait_scene(2, 8, timeout=120)   # the match, after the VS splash
             patient(select.act, frames=200)
             patient(capture, 'match')
             end = time.monotonic() + args.match_seconds

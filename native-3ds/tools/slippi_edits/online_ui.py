@@ -164,6 +164,51 @@ FIXES = {
     'melee/gm/gm_1832.c': [
         ('#include "gm_1832.h"\n', DECL + '#include "gm_1832.h"\n', 1),
         ('    gm_80168F88();\n}\n', '    gm_80168F88();\n    mp_slippi_splash_text();\n}\n', 1),
+        ('void gm_Scene_IntroEasy_OnFrame(void)\n{\n',
+         'void gm_Scene_IntroEasy_OnFrame(void)\n{\n    mp_slippi_splash_frame();\n', 1),
+        # HideStageDisplay: no Classic mode progress map.
+        ('static inline void gm_80186634_SetupModel(void)\n{\n    HSD_GObj* gobj;\n    HSD_JObj* jobj;\n\n',
+         'static inline void gm_80186634_SetupModel(void)\n{\n    HSD_GObj* gobj;\n    HSD_JObj* jobj;\n\n'
+         '    if (mp_slippi_css_online()) {\n        return;\n    }\n', 1),
+        # HideStageText: "STAGE" (joints 9-13) never animates in, no stage number.
+        ('        if (lbl_8047368C.xEE < 0xAU) {\n',
+         '        if (mp_slippi_css_online()) {\n'
+         '            for (i = 9; i < 14; i++) {\n'
+         '                lb_80011E24(jobj, &sp110, i, -1);\n'
+         '                HSD_JObjRemoveAnimAll(sp110);\n'
+         '            }\n'
+         '        } else if (lbl_8047368C.xEE < 0xAU) {\n', 1),
+    ],
+    # The fighters' battle animations (preload type 1) and the match's sound
+    # banks wait until the VS splash is up (mp_slippi_load_held).
+    'melee/lb/lbdvd.c': [
+        ('#include "lbdvd.static.h"\n', DECL + '#include "lbdvd.static.h"\n', 1),
+        ('                if (entry->load_score > max_load_score) {\n',
+         '                if (mp_slippi_load_held && entry->type == 1) {\n'
+         '                    break;\n'
+         '                }\n'
+         '                if (entry->load_score > max_load_score) {\n', 1),
+        # Something waits for a held file (either wait): stop holding.
+        ('        switch (entry->state) {\n        case 1:\n        case 2:\n            result = 1;\n',
+         '        switch (entry->state) {\n        case 1:\n            if (mp_slippi_load_held && entry->type == 1) {\n'
+         '                mp_slippi_load_release();\n            }\n        case 2:\n            result = 1;\n', 2),
+    ],
+    'melee/lb/lbaudio_ax.c': [
+        ('static int fn_80026650(void)\n{\n',
+         '#include <slippi_engine.h>\n'
+         '/* Announcer banks have priority 4, fighters and stages less. */\n'
+         '#define MP_BANK_HELD(i) (mp_slippi_load_held && s32_arr_803BB5D0[i][1] < 4)\n\n'
+         'static int fn_80026650(void)\n{\n', 1),
+        ('                lbl_80433984[i] == -1)\n            {\n                return i;\n',
+         '                lbl_80433984[i] == -1 && !MP_BANK_HELD(i))\n            {\n                return i;\n', 1),
+        ('        if (lbl_804338A4[i] == 1 && lbl_80433984[i] == -1) {\n            return 1;\n',
+         '        if (lbl_804338A4[i] == 1 && lbl_80433984[i] == -1 && !MP_BANK_HELD(i)) {\n            return 1;\n', 1),
+        ('void lbAudioAx_80027648(void)\n{\n',
+         '/* The banks that were held, once mp_slippi_load_held is clear. */\n'
+         'void mp_slippi_sounds_resume(void)\n{\n'
+         '    if (HSD_SynthSFXGetPendingLoadCount() == 0) {\n'
+         '        lbAudioAx_80027168_inline_2();\n    }\n}\n\n'
+         'void lbAudioAx_80027648(void)\n{\n', 1),
     ],
     'melee/if/ifstatus.c': [
         ('#include "ifstatus.h"\n', DECL + '#include "ifstatus.h"\n', 1),
