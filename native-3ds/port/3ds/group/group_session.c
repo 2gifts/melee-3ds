@@ -984,15 +984,14 @@ int group_door_names(void)
 #endif
 }
 
-void group_menu_sticks(int x, int y, signed char *out)
+_Static_assert(MP_GROUP_MENU_BYTES == LW_MAX_MENU, "the menus' bytes fill the link's menu input");
+void group_menu_input(const signed char *mine, signed char *out)
 {
-    uint8_t mine[2] = {(uint8_t)(int8_t)x, (uint8_t)(int8_t)y}, v[LW_MAX_MENU];
-    memset(out, 0, 8);
+    memset(out, 0, 4 * MP_GROUP_MENU_BYTES);
     sp_lock();
     if (G.open && G.status == ST_CONNECTED) {
-        lw_menu_input_set(mine, 2);
-        for (int k = 0; k < 4; ++k)
-            if (lw_menu_input_get(k, v)) { out[2 * k] = (signed char)v[0]; out[2 * k + 1] = (signed char)v[1]; }
+        lw_menu_input_set((const uint8_t *)mine, MP_GROUP_MENU_BYTES);
+        for (int k = 0; k < 4; ++k) lw_menu_input_get(k, (uint8_t *)out + k * MP_GROUP_MENU_BYTES);
     }
     sp_unlock();
 }

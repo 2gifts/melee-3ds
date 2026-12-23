@@ -1,9 +1,10 @@
 """The stage picker leaves during the stage select: two emulated consoles, the host's Stage Selection rule Turns.
 
 A (Anna) hosts and B (Beeb) joins; both take Fox. B presses Start, and the turn goes to B (if it went to A first, A goes
-Back and B presses Start again). Only B has a cursor, labelled P2 (screenshots of both). Then B's emulator stops, with no
+Back and B presses Start again). B moves the cursor, labelled P2, and A's follows it; A's own stick does nothing, and over
+a stage A's save does not show, A's console selects nothing (screenshots of both). Then B's emulator stops, with no
 stage picked: B pressed Start and is the picker, and the stage select goes on all the same. A's console turns B's door
-into a CPU and the pick passes to A: its cursor appears, labelled P1 (screenshot), and A's pick starts the match.
+into a CPU and the pick passes to A: the cursor, where B left it, is labelled P1 (screenshot), and A's pick starts the match.
 
     docker/emu-test.sh run tools/group/group_picker_test.py [--show]
 Results: $MELEE_TEST_OUT/group-picker/ (PNGs and both game.logs)."""
@@ -27,6 +28,12 @@ from emu_group import (CPAD_DOWN, CPAD_LEFT, CPAD_RIGHT, CPAD_UP, FOX_TILE, KEY_
 LINK_PORT = 44250
 STAGE_SEL = 7                           # GameRules.stage_sel
 TURNS = 3                               # StageSelectMode: Turns (gm_80167FC4's case 3)
+JOBJ_TRANSLATE = 0x38                   # HSD_JObj.translate
+ICON_SIZE = 0x1C                        # stagelistinfo: x0 the icon's joint, x8 its unlock state
+BATTLEFIELD = 24                        # its icon: not drawn until it is unlocked
+NOTHING = 0x1E                          # the selected icon when there is none
+START_SENT = 'GROUPCSS Start pressed: asking the host'
+STAGE_UNLOCKS = 0x186A                  # gmm_x1868.x186A: the unlocked stages (u16)
 PICKER = re.compile(r'Group: stage selection rule (\d+), picker (\d+)')
 
 
@@ -118,10 +125,13 @@ def main():
 
     def start_stage_select(c):
         """c presses Start on the character select; returns the picker (port + 1) both consoles were told."""
-        n = len(pickers(a))
-        for _ in range(8):
+        n, sent = len(pickers(a)), c.log().count(START_SENT)
+        for _ in range(8):               # one Start only: another would pick Random on the stage select
             c.stub.press(KEY_START, 4, 30)
-            if len(pickers(a)) > n:
+            end = time.monotonic() + 10
+            while c.log().count(START_SENT) == sent and time.monotonic() < end:
+                time.sleep(0.5)
+            if c.log().count(START_SENT) > sent:
                 break
         wait_for(lambda: len(pickers(a)) > n and len(pickers(b)) > n, f'{c.name}\'s Start: the stage select on both',
                  180, True)
@@ -130,12 +140,43 @@ def main():
               rule == TURNS and pickers(b)[-1] == (rule, picker))
         return picker
 
+    def cursor(c):
+        """The stage select cursor's position on c (its joint's translation)."""
+        ptr = struct.unpack('>I', c.stub.peek('mp_sss_cursor', 4))[0]
+        return struct.unpack('>ff', c.stub.read(ptr + JOBJ_TRANSLATE, 8))
+
+    def icon(c, i):
+        """Icon i on c: (its position, its unlock state: 0 not drawn)."""
+        raw = c.stub.peek('mnStageSel_803F06D0', ICON_SIZE * (i + 1))[ICON_SIZE * i:]
+        ptr = struct.unpack('>I', raw[:4])[0]
+        return struct.unpack('>ff', c.stub.read(ptr + JOBJ_TRANSLATE, 8)), raw[8]
+
+    def selected(c):
+        return c.stub.peek('mnStageSel_804D6CAE', 1)[0]
+
+    def near(p, q, d=0.5):
+        return abs(p[0] - q[0]) < d and abs(p[1] - q[1]) < d
+
+    def move_to(c, x, y):
+        for _ in range(200):
+            cx, cy = cursor(c)
+            keys = 0
+            if abs(cx - x) > 1.5:
+                keys |= CPAD_RIGHT if cx < x else CPAD_LEFT
+            if abs(cy - y) > 1.2:
+                keys |= CPAD_UP if cy < y else CPAD_DOWN
+            if not keys:
+                return True
+            c.stub.press(keys, 1, 1)
+        return False
+
     try:
         time.sleep(15)
         for c in (a, b):
             c.stub.poke('mp_test_frame_limit', 0)
             check(f'{c.name}: reach the main menu', to_main_menu(c.stub))
         a.stub.write(sym['gmMainLib_8045A6C0'] + RULES + STAGE_SEL, bytes([TURNS]))   # the host's Stage Selection
+        a.stub.write(sym['gmMainLib_8045A6C0'] + STAGE_UNLOCKS, bytes(2))             # A has unlocked no stage; B has all
 
         to_group_page(a)
         a.touch(118, 50)                 # HOST
@@ -160,8 +201,27 @@ def main():
         check('B pressed Start and it is B\'s turn: B picks (P2)', picker == 2, f'picker {picker}')
         for c in (a, b):
             c.stub.until_frames(90)
+        start = cursor(b)
+        check('the cursor starts at the same place on both', near(cursor(a), start), f'{cursor(a)} {start}')
+        a.stub.press(CPAD_UP, 20, 20)
+        check('A\'s stick does not move it', near(cursor(a), start), f'{cursor(a)} {start}')
+        check('B moves its cursor up onto the grid', move_to(b, -5.0, 4.0), f'{cursor(b)}')
+        wait_for(lambda: near(cursor(a), cursor(b)), 'A\'s cursor follows B\'s', 30, False,
+                 lambda: f'{cursor(a)} {cursor(b)}')
+        check('both select the same icon', selected(a) == selected(b) < NOTHING, f'{selected(a)} {selected(b)}')
         b.capture('1-b-picks')
         a.capture('1-a-waits')
+        hidden, state = icon(a, BATTLEFIELD)
+        check('A\'s save does not show Battlefield', state == 0, f'unlock state {state}')
+        check('B moves its cursor to where A has Battlefield\'s place', move_to(b, *hidden), f'{cursor(b)} {hidden}')
+        wait_for(lambda: near(cursor(a), cursor(b)), 'A\'s cursor follows it there', 30, False,
+                 lambda: f'{cursor(a)} {cursor(b)}')
+        check('B selects Battlefield there', selected(b) == BATTLEFIELD, f'{selected(b)}')
+        check('A selects nothing there', selected(a) == NOTHING, f'{selected(a)}')
+        b.capture('2-b-battlefield')
+        a.capture('2-a-battlefield')
+        check('no stage is picked yet', 'group: starting a match' not in a.log())
+        last = cursor(a)
 
         emu.stop(b.proc)                 # B leaves before picking: it pressed Start, and it is the picker
         b_stopped = True
@@ -169,9 +229,11 @@ def main():
         wait_log(a, 'GROUPCSS stage select: port 1 picks the stage now', 'the pick passes to A (port 1)', 120, 1, True)
         check('the stage select goes on on A (not back to the character select)', a.scene() not in (8, SCENE_CHOOSE),
               f'scene {a.scene()}')
+        check('the cursor is still where B left it', near(cursor(a), last), f'{cursor(a)} {last}')
         a.stub.until_frames(90)
-        a.capture('2-a-picks')
-        for _ in range(8):               # the cursor starts below the grid: up onto a stage, then A
+        a.capture('3-a-picks')
+        move_to(a, 0.0, -13.0)
+        for _ in range(8):               # from below the grid up onto a stage, then A
             if 'group: starting a match' in a.log():
                 break
             a.stub.press(CPAD_UP, 6, 4)

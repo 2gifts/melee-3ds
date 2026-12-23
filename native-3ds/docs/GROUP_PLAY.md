@@ -71,9 +71,10 @@ the host**, and each console that joins takes the next free port.
 The host's **Stage Selection** rule (Rules → Additional Rules) decides who picks, as on one console:
 
 - **Any:** any player can pick, and the first pick counts for everyone.
-- **Turns** and **Loser:** one player picks (taking turns, or the loser of the last match). Only that player's console
-  has a cursor; the bottom screen of the others says who **PICKS THE STAGE**. If that player leaves, the pick passes
-  to the next player.
+- **Turns** and **Loser:** one player picks (taking turns, or the loser of the last match). Everyone sees that player's
+  cursor move, labelled with their port ("P1", "P2"...), but only they can move it; the bottom screen also says who
+  **PICKS THE STAGE**. When the cursor is over a stage your save hasn't unlocked, your console doesn't show which stage
+  it is. If that player leaves, the pick passes to the next player.
 - **Random** and **Ordered:** the host's console chooses the stage, and nobody picks.
 
 The **Random** icon picks from the **host's** save, whoever presses it: the host's Random Stage Switch, the stages the
@@ -155,9 +156,6 @@ Group matches count on your save as Versus matches on one console do:
   the list and several Miis are drawn one after another, but it also happens when a new game appears, when you turn
   to a page you haven't seen yet, and when you come back to the list a while after leaving it. Wait for the Miis to
   appear before tapping. Games without a Mii show the Smash emblem and cause no freeze.
-- **The stage select cursor has no player label.** When one player picks the stage (Stage Selection Turns or Loser),
-  the cursor should show that player's port ("P1", "P2"...), but it is always a plain white ring. The other consoles'
-  bottom screens still say who **PICKS THE STAGE**. This also happens in solo Versus.
 
 ## Troubleshooting
 

@@ -114,10 +114,13 @@ void mp_platform_group_lobby_back_reset(void);   /* L+R+Start on the stage selec
  * MpGroupLobby.in_use. */
 void mp_platform_group_lobby_busy(int busy);
 void mp_platform_group_lobby_rules(const MpGroupRules *rules);
-/* The C-stick that turns the character and stage selects' camera: this console's (x, y: -127..127, the stick times
- * 127) goes to every console; out[2n], out[2n+1] is port n's newest (this console's own included), 0 when that port has
- * none. Lossy and never waited for: a value nothing newer has replaced for a moment reads as 0. */
-void mp_platform_group_menu_sticks(int x, int y, signed char *out);
+/* What the character and stage selects share every frame, MP_GROUP_MENU_BYTES per console: the C-stick that turns their
+ * camera (x, y: -127..127, the stick times 127), then the stage picker's cursor (x, y: gr_sss_cursor_pack's bytes, 0
+ * none). This console's (`mine`) go to every console; out[MP_GROUP_MENU_BYTES * n] on are port n's newest (this
+ * console's own included), 0 when that port has none. Lossy and never waited for: a value nothing newer has replaced
+ * for a moment reads as 0. */
+#define MP_GROUP_MENU_BYTES 4
+void mp_platform_group_menu_input(const signed char *mine, signed char *out);
 /* 1 (the default): the character select draws each console's name under its door; 0 only in builds made with
  * --no-door-names (the bottom screen shows the names either way). */
 int mp_platform_group_door_names(void);

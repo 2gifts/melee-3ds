@@ -920,7 +920,7 @@ static void group_strip_page(const GroupStrip* g,unsigned scene){
                                               "ANSWERING A PROMPT"};
         int why=g->port[i].busy_why,css=g->phase==LOBBY_CSS;
         if(css&&g->port[i].present&&why>=2&&why<=6)snprintf(b,sizeof(b),"%s",why_text[why]);
-        else if(g->picker==i)snprintf(b,sizeof(b),"%s","PICKS THE STAGE");   /* only that console has a cursor */
+        else if(g->picker==i)snprintf(b,sizeof(b),"%s","PICKS THE STAGE");   /* only that console moves the cursor */
         else if(d->kind==LOBBY_EMPTY)snprintf(b,sizeof(b),"%s",g->port[i].present?"CLOSED":"OPEN");
         else if(stocks_ready)snprintf(b,sizeof(b),"%s",g->phase==LOBBY_MATCH||g->phase==LOBBY_RESULTS?(d->kind==LOBBY_CPU?"CPU":"PLAYING"):d->kind==LOBBY_CPU?"CPU":d->chosen==1?"CHOSEN":"CHOOSING");
         else if(g->phase==LOBBY_MATCH||g->phase==LOBBY_RESULTS)snprintf(b,sizeof(b),"%s%s",d->kind==LOBBY_CPU?"CPU ":"",d->chosen==1&&d->fighter<26?names[d->fighter]:"PLAYING");

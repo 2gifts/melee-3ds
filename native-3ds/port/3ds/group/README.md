@@ -13,7 +13,7 @@ Around it:
 - `port/3ds/net_select.c` hands the engine's online bridge (`slippi_net_bridge.h`) to this backend while a group
   session is open, and to Slippi Direct otherwise. The Slippi code itself knows nothing about group play.
 - `port/include/group_bridge.h` is the engine-facing API (`mp_platform_group_*`), `port/include/group_engine.h` and
-  `port/engine/group/group.c` the engine side (scene flow, CPU takeover, name tags, the CSS / stage select camera turned by every console's C-stick, the results screen,
+  `port/engine/group/group.c` the engine side (scene flow, CPU takeover, name tags, the CSS / stage select camera turned by every console's C-stick, the stage picker's cursor on every console, the results screen,
   stars and auto handicap after a match), and `tools/group_edits/` the patches to the decomp (VS menu, character
   select, stage select, results screen, name tags).
 - After a match (or its sudden death) every console shows vanilla's results screen. Presses that move it on (Start,
@@ -48,9 +48,10 @@ Three tiers, fastest first. Run them in that order: a failure in an earlier one 
    UndefinedBehaviorSanitizer by the system compiler: the character select (`port/engine/group/css_rules.c`:
    which pad a cursor reads, doors in use, busy, READY, the read-only character select while watching, the door sync
    with the lobby, auto handicap, the host's rules, the stars, Start and Back), the stage select (`sss_rules.c`: who
-   has a cursor, Random from a joiner, a pick shown, locked or unknown here, Back, a lost session), the results screen
-   (`results_rules.c`: presses kept and replayed, ready, stars, auto handicap, names), Melee -> Solo / Group
-   (`group_menu.c` over a fake session: the pages, Host, Join, a full game, "End the session?", a lost session's
+   moves the cursor and who follows it, Random from a joiner, a pick shown, locked or unknown here, Back, a lost
+   session), the results screen (`results_rules.c`: presses kept and replayed, ready, stars, auto handicap, names),
+   Melee -> Solo / Group (`group_menu.c` over a fake session: the pages, Host, Join, a full game, "End the session?",
+   a lost session's
    note, HOME and sleep, the toasts), the lobby the host keeps (`group_lobby.c`) and vanilla's auto handicap rule (from
    the decomp's `gm_1601.c`, when it is there). The tests are `tests/group_*_tests.c` and
    `tests/auto_handicap_tests.c`.
@@ -67,8 +68,9 @@ Three tiers, fastest first. Run them in that order: a failure in an earlier one 
      names on the results, the saves after a match, "End the session?" and the joiner's notice, the "Match in progress"
      page, the soft reset;
    - `group_lobby_test.py`: the emulated console hosts a PC console through a whole match;
-   - `group_picker_test.py`: Turns; the picker, who also pressed Start, leaves during the stage select: the stage
-     select goes on and the cursor appears on the console the pick passes to;
+   - `group_picker_test.py`: Turns; the other console's cursor follows the picker's (and selects nothing over a stage
+     its save does not show); the picker, who also pressed Start, leaves during the stage select: the stage select goes
+     on and the cursor is the next picker's;
    - `group_quad_test.py`: identical records across 2 to 4 emulated consoles, a CPU taking over a dropped one (one that
      had paused the match: the others unpause for it), a pause picture (everyone stays paused until its memory card copy is done);
    - `group_mii_test.py`: Mii heads (cfl-mii loads, renders without stalling the engine, unloads);

@@ -226,6 +226,7 @@ static void dump_lobby(void)
  *   door P KIND FIGHTER LEVEL CHOSEN HANDICAP   set door P (0..3; kind 0 Human, 1 CPU, 2 closed)
  *   rules HANDICAP MODE MINUTES STOCKS          the host's rules (handicap 0 off, 1 auto, 2 fixed; mode 0 time, 1 stock)
  *   busy B                                      this console's busy bit (as its name tag list or rules menu would)
+ *   cursor X Y                                  the stage picker's cursor as packed bytes (gr_sss_cursor_pack; 0 0 none)
  *   stage N                                     pick stage kind N on the stage select (as the game's pick does)
  *   dump                                        log the lobby (dump_lobby)
  *   quit                                        close the session and exit 0
@@ -240,11 +241,12 @@ static int control(const char *dir, int me)
     d.kind = 0; d.fighter = (unsigned char)((T.character + me) % 26); d.chosen = 1; d.level = 3;
     group_lobby_set_door(me, &d);
     uint64_t end = sp_time_us() + 1200000000ull;
-    int sx = 0, sy = 0;
+    int sx = 0, sy = 0, cx = 0, cy = 0;
     while (sp_time_us() < end) {
-        signed char sticks[8];
+        signed char input[MP_GROUP_MENU_BYTES] = {(signed char)sx, (signed char)sy, (signed char)cx, (signed char)cy};
+        signed char all[4 * MP_GROUP_MENU_BYTES];
         group_net_poll();
-        group_menu_sticks(sx, sy, sticks);      /* as a menu does each frame */
+        group_menu_input(input, all);           /* as a menu does each frame */
         if (group_net_status() == 4 || group_net_status() == 5) { sp_log("group-test: FAIL the session ended"); return 1; }
         char *text = sp_read_file(path, NULL);
         int line = 0;
@@ -271,6 +273,8 @@ static int control(const char *dir, int me)
                 group_lobby_busy(a[0]);
             } else if (sscanf(s, "stick %d %d", &a[0], &a[1]) == 2) {
                 sx = a[0]; sy = a[1];
+            } else if (sscanf(s, "cursor %d %d", &a[0], &a[1]) == 2) {
+                cx = a[0]; cy = a[1];
             } else if (sscanf(s, "stage %d", &a[0]) == 1) {
                 group_lobby_stage(a[0], 0);
             } else if (!strcmp(s, "start")) {
@@ -278,8 +282,8 @@ static int control(const char *dir, int me)
             } else if (!strcmp(s, "back")) {
                 group_lobby_back();
             } else if (!strcmp(s, "sticks")) {
-                sp_log("group-test: sticks %d,%d %d,%d %d,%d %d,%d", sticks[0], sticks[1], sticks[2], sticks[3], sticks[4],
-                       sticks[5], sticks[6], sticks[7]);
+                sp_log("group-test: sticks %d,%d %d,%d %d,%d %d,%d", all[0], all[1], all[4], all[5], all[8],
+                       all[9], all[12], all[13]);
             } else if (!strcmp(s, "dump")) {
                 dump_lobby();
             } else if (!strcmp(s, "quit")) {

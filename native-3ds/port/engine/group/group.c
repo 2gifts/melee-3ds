@@ -60,7 +60,8 @@ int mp_group_menu_pad(int port)
 /* ---- the menu camera ---- */
 
 static int camera_group;              /* mn_8022BA1C is running for the group */
-static signed char camera_sticks[8];  /* every port's C-stick as it last came (x, y per port) */
+static signed char menu_input[4 * MP_GROUP_MENU_BYTES];   /* every port's C-stick and stage cursor as they last came */
+static signed char cursor_mine[2];    /* this console's stage cursor, when it picks (packed; 0 none): sent once */
 
 static int stick_byte(float v)
 {
@@ -78,13 +79,19 @@ Vec3 mp_test_camera_eye;
 
 void mp_group_camera_proc(HSD_GObj* gobj)
 {
+    signed char mine[MP_GROUP_MENU_BYTES];
     if (!mp_group_mode()) {
         mn_8022BA1C(gobj);
         return;
     }
     /* this console's only pad is pad 0, whatever its port */
-    mp_platform_group_menu_sticks(stick_byte(HSD_PadCopyStatus[0].nml_subStickX),
-                                  stick_byte(HSD_PadCopyStatus[0].nml_subStickY), camera_sticks);
+    mine[0] = (signed char) stick_byte(HSD_PadCopyStatus[0].nml_subStickX);
+    mine[1] = (signed char) stick_byte(HSD_PadCopyStatus[0].nml_subStickY);
+    /* set this frame by the stage select's cursor, whose proc runs before the camera's (mp_group_sss_cursor) */
+    mine[2] = cursor_mine[0];
+    mine[3] = cursor_mine[1];
+    cursor_mine[0] = cursor_mine[1] = 0;
+    mp_platform_group_menu_input(mine, menu_input);
     camera_group = 1;
     mn_8022BA1C(gobj);
     camera_group = 0;
@@ -100,8 +107,31 @@ void mp_group_camera_stick(int port, float* x, float* y)
         *x = HSD_PadCopyStatus[0].nml_subStickX;   /* our own stick, live: our camera never lags it */
         *y = HSD_PadCopyStatus[0].nml_subStickY;
     } else {
-        *x = camera_sticks[2 * port] / 127.0f;
-        *y = camera_sticks[2 * port + 1] / 127.0f;
+        *x = menu_input[MP_GROUP_MENU_BYTES * port] / 127.0f;
+        *y = menu_input[MP_GROUP_MENU_BYTES * port + 1] / 127.0f;
+    }
+}
+
+/* ---- the stage picker's cursor ---- */
+
+void mp_group_sss_cursor(int cursor, int picker, float* x, float* y)
+{
+    const signed char* in;
+    float tx, ty;
+    if (picker < 0 || picker > 3) {
+        return;   /* any console picks: every cursor is its console's own */
+    }
+    if (cursor == GR_SSS_CURSOR_OWN) {
+        cursor_mine[0] = (signed char) gr_sss_cursor_pack(*x, GR_SSS_CURSOR_X);
+        cursor_mine[1] = (signed char) gr_sss_cursor_pack(*y, GR_SSS_CURSOR_Y);
+    } else if (cursor == GR_SSS_CURSOR_WATCH) {
+        in = &menu_input[MP_GROUP_MENU_BYTES * picker];
+        if (gr_sss_cursor_unpack((unsigned char) in[2], GR_SSS_CURSOR_X, &tx) &&
+            gr_sss_cursor_unpack((unsigned char) in[3], GR_SSS_CURSOR_Y, &ty))
+        {
+            *x = gr_sss_cursor_follow(*x, tx);
+            *y = gr_sss_cursor_follow(*y, ty);
+        }   /* else nothing came lately: it stays where it is */
     }
 }
 
@@ -205,8 +235,8 @@ void mp_group_css_exit(GameModeState* state, int sss_state)
 
 /* The stage select follows the host's Stage Selection rule (the lobby's sss_picker), never this console's own: on the
  * host, Random and Ordered pick the stage from its save as vanilla does (the stage select is skipped, and its pick goes
- * to everyone); elsewhere, and for Turns and Loser, only the picker's console has a cursor (in the picker's colour), and
- * with Any every console has its own. */
+ * to everyone, whose stage selects show no cursor meanwhile). For Turns and Loser every console shows the picker's cursor,
+ * labelled with its port, and only the picker's moves it; with Any every console has its own. */
 void mp_group_sss_enter(GameModeState* state)
 {
     SSSData* sss = gm_GetGameModeStateEnterData(state);
