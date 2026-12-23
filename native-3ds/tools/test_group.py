@@ -13,6 +13,7 @@ Each test is one C file in tests/ built with the sources it tests, with the syst
   group_menu     Melee -> Solo / Group, the session's pages, leaving, a lost session, HOME and sleep, toasts
                  (port/3ds/group/group_menu.c over a fake session), and the menus around the lobby (menu_rules.c)
   group_lobby    the lobby the host keeps: doors, edit rights, Start, the stage pick, the results (group_lobby.c)
+  group_checksum the other consoles' desync checksum: always a frame with its own value (group_session.c)
   auto_handicap  vanilla's auto handicap rule, taken from the decomp's gm_1601.c (skipped when the decomp is not
                  found: $MELEE_UPSTREAM_SRC, upstream/melee/src, the work volume's, or the repository around this one)
 
@@ -41,6 +42,8 @@ TESTS = {
     'group_results': [ROOT / 'tests/group_results_tests.c', ENGINE / 'results_rules.c'],
     'group_menu': [ROOT / 'tests/group_menu_tests.c', GROUP / 'group_menu.c', ENGINE / 'menu_rules.c'],
     'group_lobby': [ROOT / 'tests/group_lobby_tests.c', GROUP / 'group_lobby.c'],
+    'group_checksum': [ROOT / 'tests/group_checksum_tests.c', GROUP / 'group_session.c', GROUP / 'group_lobby.c',
+                       ROOT / 'port/3ds/name_text.c'],
     'auto_handicap': [ROOT / 'tests/auto_handicap_tests.c'],
 }
 
