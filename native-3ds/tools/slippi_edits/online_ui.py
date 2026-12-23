@@ -185,6 +185,13 @@ FIXES = {
     'melee/mn/mnstagesel.c': [
         ('#include "mnstagesel.h"\n', DECL + '#include "mnstagesel.h"\n', 1),
         ('    if (mnStageSel_804D6CA4 != 0) {\n        mnStageSel_804D6CA4 -= 1;\n        return;\n    }\n',
+         # Disconnected by the lid: back to the CSS with no stage, as with B,
+         # even when a pick is already loading.
+         '    if (mp_slippi_sss_abandoned()) {\n'
+         '        mnStageSel_804D6CAF = 0;\n'
+         '        gm_801A4B60();\n'
+         '        return;\n'
+         '    }\n'
          '    if (mp_slippi_css_online() && (mnStageSel_804D6CA0 & HSD_PAD_Z) && mnStageSel_804D6CAF == 0) {\n'
          '        mp_slippi_sss_toggle_alt();\n'
          '    }\n'

@@ -1,3 +1,4 @@
+#pragma once
 #include <stdint.h>
 #include <stdbool.h>
 typedef uint8_t u8;
@@ -8,3 +9,12 @@ Result ptmuInit(void);
 void ptmuExit(void);
 Result PTMU_GetShellState(u8*);
 void aptSetSleepAllowed(bool);
+void aptSetHomeAllowed(bool);
+bool aptCheckHomePressRejected(void);
+typedef enum { NDM_EXCLUSIVE_STATE_INFRASTRUCTURE = 1 } ndmExclusiveState;
+Result ndmuInit(void);
+void ndmuExit(void);
+Result NDMU_EnterExclusiveState(ndmExclusiveState);
+Result NDMU_LeaveExclusiveState(void);
+Result NDMU_LockState(void);
+Result NDMU_UnlockState(void);

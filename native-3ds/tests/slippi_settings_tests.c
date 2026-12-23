@@ -54,6 +54,9 @@ unsigned mp_native_slippi_file_size(void) { return loaded_size; }
 /* ---- the rest of what slippi_ui.c needs ---- */
 slippi_state g_slippi;
 void mp_native_log(const char *text) { (void) text; }
+int mp_native_lid(void) { return 0; }
+int mp_native_refuse_home(unsigned on) { (void) on; return 0; }
+void mp_native_keep_awake(unsigned who, unsigned on) { (void) who; (void) on; }
 void sp_lock(void) {}
 void sp_unlock(void) {}
 uint32_t sp_random(void) { return 0; }

@@ -83,5 +83,6 @@ void mp_slippi_hud_message(int kind);
 void mp_slippi_splash_text(void);
 void mp_slippi_css_sheik(int sheik);
 void mp_slippi_sss_toggle_alt(void);
+int mp_slippi_sss_abandoned(void);   /* the connection was closed: leave for the CSS */
 
 #endif

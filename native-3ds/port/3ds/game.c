@@ -72,7 +72,7 @@ volatile unsigned mp_test_suspend,mp_test_suspends; /* HOME Menu suspend stand-i
 unsigned mp_native_frame_number(void){return engine_frames;}
 /* Slippi experiment: called while the engine waits for the opponent
  * (matchmaking, the next game, or a late remote pad), when no frame is drawn.
- * Keeps HOME, the power button and SELECT (quit) working, as frame_main does. */
+ * Keeps HOME (refused while online, lid.c), the power button and SELECT (quit) working, as frame_main does. */
 void mp_native_log(const char*);
 void mp_native_slippi_wait_poll(void){
     hidScanInput();
@@ -241,6 +241,7 @@ void mp_native_frame_main(void)
     hidScanInput();
     unsigned held=hidKeysHeld();mp_native_display_keys(held);
     {extern void mp_native_sound_test_poll(void);mp_native_sound_test_poll();}
+    {extern void slippi_ui_lid_poll(void);slippi_ui_lid_poll();}
     if(!aptMainLoop()||((hidKeysDown()&KEY_SELECT)&&!(held&(KEY_ZL|KEY_ZR)))){
         /* A save written in the last 0.3 s is still in memory (card.c). */
         extern void mp_game_card_flush(void);mp_game_card_flush();
@@ -434,8 +435,8 @@ int main(void)
     if(!setjmp(failure_return)){if(!gx_async)mp_renderer_begin();mp_game_boot();if(!gx_async)mp_renderer_end();}
     else if(exit_requested)goto cleanup;
     else{
-        /* The error loop below does not poll Sound Test: allow sleep again. */
-        extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();
+        /* The error loop below does not poll the lid: allow sleep again. */
+        extern void mp_native_sound_test_exit(void),mp_native_lid_exit(void);mp_native_sound_test_exit();mp_native_lid_exit();
         mp_native_log("Original engine paused at reported platform error\n");
     }
 #else
@@ -475,7 +476,7 @@ cleanup:
 #endif
     {extern void mp_native_shot_exit(void);mp_native_shot_exit();} /* a picture still being saved */
     mp_native_cpu_exit();
-    {extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();}
+    {extern void mp_native_sound_test_exit(void),mp_native_lid_exit(void);mp_native_sound_test_exit();mp_native_lid_exit();}
     {extern void mp_native_audio_exit(void);mp_native_audio_exit();}
     {extern void mp_native_files_exit(void);mp_native_files_exit();}
     mp_native_log("Game application exit\n");mp_log_close();
