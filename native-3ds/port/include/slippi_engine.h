@@ -60,6 +60,8 @@ void mp_slippi_replay_body_begin(void);
 struct PADStatus;
 int mp_slippi_online_configured(void);
 int mp_slippi_online_active(void);
+/* Automated tests (test_shot_frame=N): 1 once, from frame N, to take a pause picture. */
+int mp_slippi_online_test_shot(void);
 void mp_slippi_online_boot_mode(unsigned char* mode);
 int mp_slippi_online_wait_match(void);
 const unsigned char* mp_slippi_online_pending_block(void);

@@ -43,6 +43,16 @@ void mp_group_release_pause(unsigned mask, int frame, int normal, void* pads);
 /* The pause screen (tools/group_edits/group_match.py, gmpause.c): 1 when its L+R+A+Start and Z legends show for a pause
  * held by `pauser` (in a group, only on the console that plays that port: nobody else's buttons count). */
 int mp_group_pause_legend(int pauser);
+/* Pause pictures (port/engine/pause_shot.c): 1 when this console may take one during a pause held by `pauser`. */
+int mp_group_pause_shot(int pauser);
+/* port/engine/pause_shot.c: 1 while a pause-screen picture is being taken or copied to the memory card (the 3D picture may
+ * still be saving in the background after that). */
+int mp_pause_shot_saving(void);
+/* online.c, each frame of a group match before this console's pad is sent: its buttons, without Start while a picture is
+ * saved (gr_shot_pad). */
+unsigned mp_group_shot_pad(int frame, unsigned buttons);
+/* 1 when nothing on its way can end the pause under a picture (gr_shot_held); always outside a group. */
+int mp_group_shot_held(void);
 /* 1 during a group match (on Slippi's online match, online.c). */
 int mp_group_in_match(void);
 /* online_hud.c: greys the name over port n's damage (its console dropped mid-match). */
