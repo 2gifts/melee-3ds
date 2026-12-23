@@ -1,7 +1,7 @@
 """Compare the C PowerPC estimate with pinned Dolphin code and test vectors."""
 import argparse,hashlib,json,subprocess,urllib.request
 from pathlib import Path
-from build import ROOT,local_clang
+from build import ROOT,EXE,local_clang
 
 
 def main():
@@ -14,7 +14,7 @@ def main():
         ref.mkdir(parents=True,exist_ok=True)
         paths={'COPYING':'COPYING','FloatUtils.cpp':'Source/Core/Common/FloatUtils.cpp',
                'FloatUtilsTest.cpp':'Source/UnitTests/Common/FloatUtilsTest.cpp',
-               'TestValues.h':'Source/UnitTests/Common/TestValues.h'}
+               'TestValues.h':'Source/UnitTests/Core/PowerPC/TestValues.h'}
         for name,sha in fixture['source_sha256'].items():
             if (ref/name).exists() and hashlib.sha256((ref/name).read_bytes()).hexdigest()==sha:continue
             url='https://raw.githubusercontent.com/dolphin-emu/dolphin/'+fixture['commit']+'/'+paths[name]
@@ -64,10 +64,10 @@ for(double x: {0.01,1.0,4.0,100.0,10000.0,1000000.0}){
 printf("{\\"passed\\":true,\\"exact_comparisons\\":%llu,\\"refinement_cases\\":6}\\n",(unsigned long long)checked);
 }
 '''
-    directory=ROOT/'build/update14-math';directory.mkdir(exist_ok=True)
+    directory=ROOT/'build/update14-math';directory.mkdir(parents=True,exist_ok=True)
     cpp=directory/'compare.cpp';cpp.write_text(source)
     exe=directory/'compare.exe'
-    subprocess.run([str(Path(local_clang()).with_name('clang++.exe')),'-std=c++20','-O2',
+    subprocess.run([str(Path(local_clang()).with_name('clang++'+EXE)),'-std=c++20','-O2',
         '-ffp-contract=off','-I'+str(ROOT/'port/engine'),str(cpp),'-o',str(exe)],check=True)
     result=subprocess.check_output([str(exe)],text=True)
     (ROOT/'build/update14-qa').mkdir(parents=True,exist_ok=True)

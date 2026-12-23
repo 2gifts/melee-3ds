@@ -99,9 +99,12 @@ int main(void) {
     assert(!mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL));
     initialize(); put(descriptor,MP_DRAW_GPU,0xdeadbeef);
     assert(!mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL));
-    initialize(); put(source[4].data,13,MP_FRAGMENT_TINT);
-    first=mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL);
-    assert(first && first->sources==2 && !first->uv);
+    for(unsigned mode=MP_FRAGMENT_SUBTRACT;mode<=MP_FRAGMENT_MASK;++mode) {
+        int one=mode==MP_FRAGMENT_TINT||mode==MP_FRAGMENT_MASK;
+        initialize(); put(source[4].data,13,mode);
+        first=mp_snapshot_draw(&a,vertices,4,descriptor,resolve,NULL);
+        assert(first && first->sources==(one?2:4) && (!first->uv)==one);
+    }
     /* Frame reuse retains only immutable texture copies. Every draw's
      * geometry, uniforms and UV data still belong to its current packet. */
     MPSourceSnapshotCache cache={.budget=4096,.validate=1};

@@ -11,6 +11,7 @@ static unsigned head,count,flushes,published,consumed,source_slice;
 static unsigned direct_calls,service_calls,last_flushed;
 static int fail_direct,fail_service;
 static int paused=1;
+static int fail_headphones;static bool headphones;
 Result ndspInit(void){return 0;}
 void ndspExit(void){}
 void *linearAlloc(size_t n){return malloc(n);}
@@ -22,6 +23,7 @@ void ndspChnSetInterp(int channel,int interp){assert(channel==0);(void)interp;}
 void ndspChnSetRate(int channel,float rate){assert(channel==0&&rate==32000.f);}
 void ndspChnSetFormat(int channel,int format){assert(channel==0);(void)format;}
 void ndspChnSetPaused(int channel,int value){assert(channel==0);paused=value;}
+Result DSP_GetHeadphoneStatus(bool *in){if(fail_headphones)return -1;*in=headphones;return 0;}
 Result DSP_FlushDataCache(const void *p,u32 n){
     assert(p&&n==1536);++service_calls;if(fail_service)return -1;
     last_flushed=(u32)(uintptr_t)p;++flushes;return 0;
@@ -69,8 +71,15 @@ static void consume(void){
     assert(count);immutable();queued_wave[head]->status=NDSP_WBUF_DONE;
     head=(head+1)%8;--count;++consumed;
 }
+/* Headphones only count while the DSP service is open and answers. */
+static void headphone_status(void){
+    headphones=true;assert(mp_native_headphones());
+    fail_headphones=1;assert(!mp_native_headphones());fail_headphones=0;
+    headphones=false;assert(!mp_native_headphones());
+}
 int main(int argc,char**argv){
     assert(argc==2);
+    headphones=true;assert(!mp_native_headphones());
     fail_direct=strcmp(argv[1],"direct")!=0;
     if(!strcmp(argv[1],"failure")){
         for(unsigned i=0;i<3;++i)produce();
@@ -104,6 +113,8 @@ int main(int argc,char**argv){
     assert(!audio_flush_failures);
     if(fail_direct)assert(direct_calls==1&&service_calls==published);
     else assert(direct_calls==published&&service_calls==0);
+    headphone_status();headphones=true;
     mp_native_audio_exit();assert(ready==-1);
+    assert(!mp_native_headphones());
     printf("Native audio queue (%s): %u buffers, %u accepted AX slices, %u full-queue drops; PCM ordering/ownership and recovery passed\n",argv[1],published,audio_queued,audio_dropped);
 }

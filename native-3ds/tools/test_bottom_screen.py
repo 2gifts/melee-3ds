@@ -8,6 +8,7 @@ from build import local_clang
 
 def main():
     dol=(ROOT/'assets/GALE01/sys/main.dol').read_bytes();validate_dol(dol)
+    (ROOT/'build').mkdir(exist_ok=True)
     (ROOT/'build/bottom-font.bin').write_bytes(dol_region(dol,0x8040cd40,287*512))
     exe=ROOT/'build/bottom-screen-test.exe'
     subprocess.run([str(local_clang()),'-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-O2',
