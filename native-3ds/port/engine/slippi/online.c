@@ -71,7 +71,7 @@ static struct {
     int configured;           /* 0 unknown, 1 online, -1 offline */
     char opponent[24];
     int character, color, stage, stage_select, delay_setting, record;
-    int test_inputs, test_end_frame, test_pause_frame;   /* automated tests (config.ini) */
+    int test_inputs, test_end_frame, test_pause_frame, test_shot_frame;   /* automated tests (config.ini) */
     int auto_match;           /* auto_match=1: boot straight into the match (tests) */
     int prefetched_remote;
     int started;              /* matchmaking started */
@@ -183,6 +183,8 @@ static void load_config(void)
             on.test_end_frame = parse_int(line + 15, 0);
         } else if (strncmp(line, "test_pause_frame=", 17) == 0) {
             on.test_pause_frame = parse_int(line + 17, 0);
+        } else if (strncmp(line, "test_shot_frame=", 16) == 0) {
+            on.test_shot_frame = parse_int(line + 16, 0);
         } else if (strncmp(line, "auto_match=", 11) == 0) {
             on.auto_match = parse_int(line + 11, 0);
         } else if (strncmp(line, "record=", 7) == 0) {
@@ -344,7 +346,8 @@ void mp_platform_idle(void);
 /* Automated tests (test_inputs=SEED): a deterministic pad per frame in place
  * of the 3DS controls, held a few frames like a person would, never Start;
  * test_end_frame=N pauses at N and ends the match with L+R+A+Start;
- * test_pause_frame=N pauses at N and stays paused (a console that then drops). */
+ * test_pause_frame=N pauses at N and stays paused (a console that then drops);
+ * test_shot_frame=N, in that pause, takes a picture at N and taps Start from then on until the match goes on. */
 static void test_pad(PADStatus* pad, int frame)
 {
     u32 x = (u32) (frame / 6) * 2654435761u ^ (u32) on.test_inputs * 40503u;
@@ -368,6 +371,10 @@ static void test_pad(PADStatus* pad, int frame)
         if (frame == on.test_pause_frame) {
             logf_("Slippi online: test pause at frame %d\n", frame, 0, 0);
         }
+    }
+    if (on.test_shot_frame > 0 && frame > on.test_shot_frame && gm_GetDbPauseFlag(1)) {
+        memset(pad, 0, sizeof *pad);
+        pad->button = frame % 10 < 3 ? 0x1000 : 0;
     }
     if (on.test_end_frame > 0 && frame >= on.test_end_frame) {
         memset(pad, 0, sizeof *pad);
@@ -429,6 +436,9 @@ static void exchange_pads(int frame)
     clamp_stick_at_rest(source);
     if (source->err == -3) {
         wire_to_pad(source, on.last_local);
+    }
+    if (on.nplayers > 0) {
+        source->button = (u16) mp_group_shot_pad(frame, source->button);
     }
     pad_to_wire(on.last_local, source);
     /* The opponent only ever sees the first 8 bytes; simulate ours the same
@@ -940,4 +950,14 @@ void mp_slippi_online_match_exit(void)
 int mp_slippi_online_active(void)
 {
     return on.active;
+}
+
+int mp_slippi_online_test_shot(void)
+{
+    static int taken;
+    if (!on.active || on.test_shot_frame <= 0 || on.finalized < on.test_shot_frame) {
+        taken = 0;
+        return 0;
+    }
+    return !taken++;
 }

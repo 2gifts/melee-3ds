@@ -18,6 +18,11 @@
  * marked frame was paused, so its picture is kept: the shutter plays, and
  * the overlay returns only if the game is still paused.
  *
+ * In a group every console must unpause on the same frame, so the shooter's
+ * must not ignore an unpause the others see. It leaves Start out of the pad
+ * it sends instead (group_rules.h, gr_shot_pad), and the mark waits until
+ * the pads sent before that have been played.
+ *
  * Camera Mode: its photo is held for the same settle frames while 3D comes
  * on, then that frame is marked too. Camera Mode plays its own shutter,
  * hides its own overlays and saves its own 2D photo. */
@@ -46,11 +51,12 @@ typedef struct {
 static inline unsigned mp_shot_busy(const MPShot* s) { return s->state != MP_SHOT_IDLE; }
 
 /* Pictures need the regular pause screen, and a game that may stay paused
- * until they are saved. Online it may not: the opponent's game unpauses on
- * the same frame, and the two would no longer match. */
-static inline unsigned mp_shot_pause_allowed(unsigned regular_pause, unsigned online)
+ * until they are saved. In a Slippi match it may not: the opponent's game
+ * unpauses on the same frame, and the two would no longer match. A group's
+ * match (online too: it runs on the same driver) waits for the shooter. */
+static inline unsigned mp_shot_pause_allowed(unsigned regular_pause, unsigned online, unsigned group)
 {
-    return regular_pause && !online;
+    return regular_pause && (!online || group);
 }
 
 /* The game must stay paused: a pause-screen picture is being taken or saved. */
@@ -59,8 +65,10 @@ static inline unsigned mp_shot_holds_pause(const MPShot* s)
     return mp_shot_busy(s) && s->kind == MP_SHOT_KIND_PAUSE;
 }
 
-/* Each pause-screen frame that is still paused after the unpause check. */
-static inline unsigned mp_shot_paused_frame(MPShot* s, unsigned trigger)
+/* Each pause-screen frame that is still paused after the unpause check.
+ * held: no unpause pressed before the picture can still arrive (always, but
+ * for a group's pads on their way). */
+static inline unsigned mp_shot_paused_frame(MPShot* s, unsigned trigger, unsigned held)
 {
     if (s->kind == MP_SHOT_KIND_CAMERA) return 0;
     if (s->state == MP_SHOT_IDLE) {
@@ -70,7 +78,7 @@ static inline unsigned mp_shot_paused_frame(MPShot* s, unsigned trigger)
         s->frames = 0;
         return MP_SHOT_HIDE | MP_SHOT_BEGIN;
     }
-    if (s->state == MP_SHOT_PREPARE && s->frames >= MP_SHOT_SETTLE) {
+    if (s->state == MP_SHOT_PREPARE && s->frames >= MP_SHOT_SETTLE && held) {
         s->state = MP_SHOT_CAPTURE;
         s->ticks = 0;
         return MP_SHOT_MARK;

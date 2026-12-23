@@ -7,7 +7,8 @@ Each test is one C file in tests/ built with the sources it tests, with the syst
 
   group_css      the character select's rules (port/engine/group/css_rules.c)
   group_sss      the stage select's (sss_rules.c)
-  group_match    the match: the pause legends follow the pause's owner (match_rules.c)
+  group_match    the match: the pause legends and pictures follow the pause's owner, and nobody unpauses while
+                 a picture is taken and copied to the memory card (match_rules.c)
   group_results  the results screen's and after it: presses, stars, auto handicap, names (results_rules.c)
   group_menu     Melee -> Solo / Group, the session's pages, leaving, a lost session, HOME and sleep, toasts
                  (port/3ds/group/group_menu.c over a fake session), and the menus around the lobby (menu_rules.c)
