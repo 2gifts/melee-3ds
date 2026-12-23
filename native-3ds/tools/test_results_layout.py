@@ -1,14 +1,16 @@
 """Check relocated results storage and original camera tables against the DOL."""
-import json, struct, subprocess
+import argparse, json, struct, subprocess
 from pathlib import Path
-from build import ROOT, local_clang
+from build import ROOT, EXE, local_clang
 from assets import dol_region, validate_dol
 
-elf=(ROOT/'build/game/melee.elf').read_bytes()
+ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--release',action='store_true')
+image=ROOT/('build/game-release/melee.elf' if ap.parse_args().release else 'build/game/melee.elf')
+elf=image.read_bytes()
 header=struct.unpack_from('<16sHHIIIIIHHHHHH',elf)
 sections=[struct.unpack_from('<10I',elf,header[6]+40*i) for i in range(header[12])]
-listing=subprocess.check_output([str(Path(local_clang()).with_name('llvm-nm.exe')),
-                                str(ROOT/'build/game/melee.elf')],text=True)
+listing=subprocess.check_output([str(Path(local_clang()).with_name('llvm-nm'+EXE)),
+                                str(image)],text=True)
 symbols={p[2]:int(p[0],16) for line in listing.splitlines() if len(p:=line.split())==3}
 def region(address,size):
     for s in sections:

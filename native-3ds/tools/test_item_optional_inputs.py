@@ -2,7 +2,7 @@
 import subprocess
 from build import ROOT,UPSTREAM,local_clang
 from engine_overlays import adapt
-generated=ROOT/'build/generated'
+generated=ROOT/'build/generated';generated.mkdir(parents=True,exist_ok=True)
 for filename,signature,output in (
     ('itfreeze.c','Item_GObj* it_8028EB88(','freeze_spawn_function.inc'),
     ('itlinkarrow.c','static inline HSD_JObj* itLinkArrow_802A850C_inline(','arrow_joint_function.inc')):

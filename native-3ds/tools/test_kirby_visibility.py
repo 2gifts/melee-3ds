@@ -51,13 +51,14 @@ int main(void){
  printf("%u\\n",tests);return 0;
 }
 '''
-    directory=ROOT/'build/update15-kirby-host';directory.mkdir(exist_ok=True)
+    directory=ROOT/'build/update15-kirby-host';directory.mkdir(parents=True,exist_ok=True)
     c=directory/'test.c';exe=directory/'test.exe';c.write_text(pre+helper+test)
     subprocess.run([str(local_clang()),'-O2',str(c),'-o',str(exe)],check=True)
     checks=int(subprocess.check_output([str(exe)]))
     result=dict(passed=True,slot_and_count_cases=checks,hat_groups=groups,body_groups=body,
         copied_model_file='PlKbCpGw.dat',extra_group_count_is_relocation=True,
         retail_extra_count=hex(old),native_extra_count=hex(new))
+    (ROOT/'build/update15-qa').mkdir(exist_ok=True)
     (ROOT/'build/update15-qa/kirby-visibility-host.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result))
 

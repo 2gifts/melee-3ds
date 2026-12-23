@@ -2,6 +2,7 @@
 import hashlib,re,subprocess
 from pathlib import Path
 from async_renderqueue import ROOT,generate,PIN
+from build import local_clang
 out=ROOT/'build/async-queue-host'
 candidate=generate(out);source=candidate.read_text()
 source=re.sub(r'^#include .*$', '',source,flags=re.M)
@@ -13,8 +14,8 @@ source=source[:start]+source[end:]
 (out/'queue-under-test.inc').write_text(source)
 early=re.sub(r'^#include .*$', '',(ROOT/'port/3ds/early_queue.c').read_text(),flags=re.M)
 (out/'early-queue-under-test.inc').write_text(early)
-cc=ROOT/'.toolchain/llvm-mingw-20260908-ucrt-x86_64/bin/clang.exe';exe=out/'test.exe'
-subprocess.run([str(cc),'-O2','-Wall','-Wextra','-I'+str(out),str(ROOT/'tests/async_queue.c'),'-o',str(exe)],check=True)
+cc=local_clang();exe=out/'test.exe'
+subprocess.run([cc,'-O2','-Wall','-Wextra','-I'+str(out),str(ROOT/'tests/async_queue.c'),'-o',str(exe)],check=True)
 result=subprocess.check_output([str(exe)],text=True)
 # Negative control: the original SDK lacks publication/join protection when
 # prefixes run early. The same schedules must detect its incomplete swaps.
@@ -27,7 +28,7 @@ refdir=out/'reference';refdir.mkdir(exist_ok=True)
 (refdir/'queue-under-test.inc').write_text(reference)
 (refdir/'early-queue-under-test.inc').write_text(early)
 refexe=refdir/'test.exe'
-subprocess.run([str(cc),'-O2','-DMP_QUEUE_REFERENCE_TEST','-Wno-int-to-void-pointer-cast','-I'+str(refdir),str(ROOT/'tests/async_queue.c'),'-o',str(refexe)],check=True)
+subprocess.run([cc,'-O2','-DMP_QUEUE_REFERENCE_TEST','-Wno-int-to-void-pointer-cast','-I'+str(refdir),str(ROOT/'tests/async_queue.c'),'-o',str(refexe)],check=True)
 negative=subprocess.run([str(refexe)],capture_output=True,text=True)
 assert negative.returncode==86 and any(x in negative.stderr for x in ('copied[','swaps[','stereo==')),negative
 (out/'reference-failure.txt').write_text(negative.stderr)
