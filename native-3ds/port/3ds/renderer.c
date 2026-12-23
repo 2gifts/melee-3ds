@@ -176,6 +176,7 @@ static float(*layer_uv)[2];static int layer_attributes;
 unsigned layered_draws;
 unsigned shield_draws[2];
 unsigned decal_draws;
+unsigned mask_draws;
 #endif
 static u16*indices;static unsigned index_count;
 static unsigned flushed_vertices,flushed_indices;
@@ -1227,7 +1228,7 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     raster_state.cull=d.cull;
     unsigned measured=native_detail_begin(0);MPTextureLayer layer={0};Texture*t1=NULL;Draw second={0};
     if(d.layer)for(unsigned i=0;i<sizeof(layer)/4;++i)((u32*)&layer)[i]=read32((const u32*)d.layer+i);
-    int two_uv=d.layer&&layer.mode!=MP_FRAGMENT_TINT;
+    int two_uv=d.layer&&!mp_fragment_one_texture(layer.mode);
     if(two_uv){
         memcpy(&second,&layer,7*4);second.wrap_s=layer.wrap_s;second.wrap_t=layer.wrap_t;
         t1=texture(&second);if(!t1)mp_native_panic("Layered material has no second texture");
@@ -1344,6 +1345,24 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
         raster_state.valid|=STATE_TEXENV;
 #ifdef MP_SMOKE_TEST
         ++decal_draws;
+#endif
+    }else if(d.layer&&layer.mode==MP_FRAGMENT_MASK){
+        /* 0: texture x constant; alpha 2 x mix(primary, constant, texture
+         * alpha), clamped. 1: alpha x the material alpha. */
+        for(unsigned i=0;i<3;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
+        C3D_TexEnv*env=C3D_GetTexEnv(0);
+        GPU_TEVOP_A mask_alpha=d.format==0||d.format==1?GPU_TEVOP_A_SRC_R:GPU_TEVOP_A_SRC_ALPHA;
+        C3D_TexEnvSrc(env,C3D_RGB,GPU_TEXTURE0,GPU_CONSTANT,0);C3D_TexEnvFunc(env,C3D_RGB,GPU_MODULATE);
+        C3D_TexEnvSrc(env,C3D_Alpha,GPU_CONSTANT,GPU_PRIMARY_COLOR,GPU_TEXTURE0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_INTERPOLATE);
+        C3D_TexEnvOpAlpha(env,GPU_TEVOP_A_SRC_ALPHA,GPU_TEVOP_A_SRC_ALPHA,mask_alpha);C3D_TexEnvColor(env,layer.tint);
+        C3D_TexEnvScale(env,C3D_Alpha,GPU_TEVSCALE_2);
+        env=C3D_GetTexEnv(1);
+        C3D_TexEnvSrc(env,C3D_RGB,GPU_PREVIOUS,0,0);C3D_TexEnvFunc(env,C3D_RGB,GPU_REPLACE);
+        C3D_TexEnvSrc(env,C3D_Alpha,GPU_PREVIOUS,GPU_CONSTANT,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_MODULATE);
+        C3D_TexEnvColor(env,layer.alpha<<24);
+        raster_state.valid|=STATE_TEXENV;
+#ifdef MP_SMOKE_TEST
+        ++mask_draws;
 #endif
     }else if(d.layer&&layer.mode){
         for(unsigned i=0;i<3;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
