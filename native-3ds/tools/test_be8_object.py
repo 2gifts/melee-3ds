@@ -9,7 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 from be8_object import convert, EH, SH, SYM, SHN_LORESERVE, SHN_XINDEX
-from build import ROOT, local_clang
+from build import ROOT, EXE, local_clang
 
 
 def fixture(path, existing_index_table):
@@ -99,8 +99,8 @@ def main():
         assert convert(source,target) == 1
         result = check(target,meta,existing)
         # LLVM independently reads the metadata and resolves high-index symbols.
-        subprocess.run([str(llvm/'ld.lld.exe'),'-r','-m','armelf',str(target),'-o',str(stem.with_suffix('.linked.o'))],check=True,capture_output=True)
-        output = subprocess.check_output([str(llvm/'llvm-nm.exe'),str(target)],text=True)
+        subprocess.run([str(llvm/('ld.lld'+EXE)),'-r','-m','armelf',str(target),'-o',str(stem.with_suffix('.linked.o'))],check=True,capture_output=True)
+        output = subprocess.check_output([str(llvm/('llvm-nm'+EXE)),str(target)],text=True)
         assert ' U mp_be_memcpy' in output and ' D mp_be_fix_' in output
         result['llvm_relink_passed'] = True; report.append(result)
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')

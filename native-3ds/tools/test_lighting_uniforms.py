@@ -1,7 +1,7 @@
 """Exhaustive draw-enum predicates versus the preceding shader's float tests."""
 from pathlib import Path
 import argparse,hashlib,json,subprocess
-ROOT=Path(__file__).resolve().parents[1]
+from build import ROOT,local_clang
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--output',type=Path,default=ROOT/'build/update17-host-current')
     OUT=ap.parse_args().output
@@ -46,11 +46,15 @@ int main(void){
 '''
     source=OUT/'test.c';source.write_text(code)
     exe=OUT/'test.exe'
-    subprocess.run([str(ROOT/'.toolchain/llvm-mingw-20260908-ucrt-x86_64/bin/clang.exe'),
+    subprocess.run([local_clang(),
                     '-O2','-Wall','-Wextra','-Werror','-DMP_SMOKE_TEST',
                     '-I'+str(ROOT/'port/3ds'),str(source),'-o',str(exe)],check=True)
     result=subprocess.check_output([str(exe)],text=True)
     (OUT/'result.txt').write_text(result)
+    print(result,end='')
+    if not (ROOT/'build/update17-baseline').exists():
+        print('SKIP: shader arithmetic comparison; build/update17-baseline has no reference shaders')
+        return
     shaders={}
     for name in ('vertex','vertex-dual','vertex-stereo','vertex-dual-stereo'):
         reference=(ROOT/f'build/update17-baseline/{name}.v.pica').read_text()
@@ -76,5 +80,5 @@ int main(void){
                            candidate_sha256=hashlib.sha256(candidate.encode()).hexdigest(),
                            ordered_arithmetic_except_documented_schedule_identical=True)
     (OUT/'shaders.json').write_text(json.dumps(shaders,indent=2)+'\n')
-    print(result,end='');print('PASS: all other ordered arithmetic retained around the bounded lighting schedule changes')
+    print('PASS: all other ordered arithmetic retained around the bounded lighting schedule changes')
 if __name__=='__main__':main()

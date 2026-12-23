@@ -8,9 +8,8 @@ when a previously skipped value becomes live again.
 import hashlib
 import re
 import subprocess
-from pathlib import Path
+from build import ROOT,local_clang
 
-ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'build/update16-uniform-upload-host'
 
 def requirements(text,label):
@@ -108,9 +107,9 @@ int main(void){
 }
 '''.replace('FLAT_ROWS',','.join(map(str,flat))).replace('UNLIT_ROWS',','.join(map(str,unlit)))
     (OUT/'test.c').write_text(program)
-    cc=ROOT/'.toolchain/llvm-mingw-20260908-ucrt-x86_64/bin/clang.exe'
+    cc=local_clang()
     exe=OUT/'test.exe'
-    subprocess.run([str(cc),'-O2','-Wall','-Wextra','-Werror','-DMP_SMOKE_TEST',
+    subprocess.run([cc,'-O2','-Wall','-Wextra','-Werror','-DMP_SMOKE_TEST',
                     '-I'+str(ROOT/'port/3ds'),str(OUT/'test.c'),'-o',str(exe)],check=True)
     result=subprocess.check_output([str(exe)],text=True)
     (OUT/'result.txt').write_text(result+f'shader_sha256={hashlib.sha256(source.encode()).hexdigest()}\nflat={flat}\nunlit={unlit}\n')

@@ -8,7 +8,7 @@ reference+=source[source.index('static float color_arg('):source.index('static v
 reference=reference.replace('if(a==8||a==9)return 1;','if(a==8||a==9)return reference_texture[a==8?k:3];')
 reference=reference.replace('if(a==4)return 1;','if(a==4)return reference_texture[3];')
 reference=reference.replace('u32*s=tev_configuration[i];float value','u32*s=tev_configuration[i];reference_texture=reference_textures[s[1]&7];float value')
-gen=ROOT/'build/generated';gen.mkdir(exist_ok=True)
+gen=ROOT/'build/generated';gen.mkdir(parents=True,exist_ok=True)
 (gen/'shield_reference.inc').write_text(reference)
 fixtures=json.loads((ROOT/'tests/fixtures/shield-materials.json').read_text())
 (gen/'shield_programs.inc').write_text('static const unsigned captured[2][16][30]={'+','.join('{'+

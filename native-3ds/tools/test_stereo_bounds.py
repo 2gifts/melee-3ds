@@ -8,7 +8,7 @@ from build import ROOT,local_clang
 
 
 def main():
-    out=ROOT/'build/stereo-bounds-host';out.mkdir(exist_ok=True)
+    out=ROOT/'build/stereo-bounds-host';out.mkdir(parents=True,exist_ok=True)
     source=out/'test.c'
     source.write_text(r'''
 #include <stdint.h>
@@ -88,7 +88,7 @@ int main(void){
 }
 ''')
     exe=out/'test.exe'
-    subprocess.run([str(local_clang()),'-O2','-ffp-contract=off','-Wall','-Wextra','-Werror','-I'+str(ROOT/'port/3ds'),str(source),'-o',str(exe)],check=True)
+    subprocess.run([str(local_clang()),'-O2','-ffp-contract=off','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I'+str(ROOT/'port/3ds'),str(source),'-o',str(exe)],check=True)
     result=subprocess.check_output([str(exe)],text=True);data=json.loads(result)
     data['bounds_source_sha256']=hashlib.sha256((ROOT/'port/3ds/stereo_bounds.h').read_bytes()).hexdigest()
     data['test_source_sha256']=hashlib.sha256(source.read_bytes()).hexdigest()

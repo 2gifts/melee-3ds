@@ -2,9 +2,8 @@
 import hashlib
 import re
 import subprocess
-from pathlib import Path
+from build import ROOT,local_clang
 
-ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'build/update16-uniform-host'
 OUT.mkdir(parents=True,exist_ok=True)
 source=(ROOT/'references/citro3d/source/uniforms.c').read_text()
@@ -82,9 +81,9 @@ int main(void){
 }
 '''
 (OUT/'test.c').write_text(program)
-cc=ROOT/'.toolchain/llvm-mingw-20260908-ucrt-x86_64/bin/clang.exe'
+cc=local_clang()
 exe=OUT/'test.exe'
-subprocess.run([str(cc),'-O2','-Wall','-Wextra','-DMP_SMOKE_TEST','-I'+str(OUT),'-I'+str(ROOT/'port/3ds'),str(OUT/'test.c'),'-o',str(exe)],check=True)
+subprocess.run([cc,'-O2','-Wall','-Wextra','-DMP_SMOKE_TEST','-I'+str(OUT),'-I'+str(ROOT/'port/3ds'),str(OUT/'test.c'),'-o',str(exe)],check=True)
 result=subprocess.check_output([str(exe)],text=True)
 (OUT/'result.txt').write_text(result+'pinned_uniforms_sha256='+hashlib.sha256((ROOT/'references/citro3d/source/uniforms.c').read_bytes()).hexdigest()+'\n')
 print(result,end='')

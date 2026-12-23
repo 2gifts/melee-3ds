@@ -5,10 +5,11 @@ damage from the original engine, alongside each bounded controller input.
 """
 import json,os,socket,struct,subprocess,time
 from pathlib import Path
+from build import EXE,local_clang
 from gdb_probe import ROOT,packet,receive
 
 TEST_ELF=Path(os.environ.get('MP_TEST_ELF',ROOT/'build/game/melee.elf'))
-listing=subprocess.check_output([str(ROOT/'.toolchain/llvm-mingw-20260908-ucrt-x86_64/bin/llvm-nm.exe'),str(TEST_ELF)],text=True)
+listing=subprocess.check_output([str(Path(local_clang()).with_name('llvm-nm'+EXE)),str(TEST_ELF)],text=True)
 symbols={p[2]:int(p[0],16) for line in listing.splitlines() if len(p:=line.split())==3}
 # ThinLTO promotes some private support symbols with a module suffix. Only
 # resolve an absent name when exactly one suffixed definition exists; never

@@ -1,6 +1,6 @@
 #ifndef MP_WORKER_HOST_3DS_H
 #define MP_WORKER_HOST_3DS_H
-/* Windows synchronization adapter for the real render_worker.c transport.
+/* Host synchronization adapter (sync.h) for the real render_worker.c transport.
  * This cannot establish 3DS core permissions or GPU-driver thread safety. */
 #include <stdint.h>
 #include <stddef.h>
