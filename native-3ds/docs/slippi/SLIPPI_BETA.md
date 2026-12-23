@@ -187,7 +187,7 @@ Slippi on PC uses **rollback netcode**:
 | Replays | Saved by each PC | Saved by the PC only |
 | Character select | Slippi's online CSS | Slippi's online CSS, plus touch-screen pages for codes, chat and settings |
 | Loading a match | About 1 second | First game about 4–5 s, then usually under a second against the same opponent |
-| VS splash screen | Yes | **No** (skipped to load faster) |
+| VS splash screen | Yes | Same |
 | Graphics | Dolphin (any resolution) | The 3DS port: native resolution, stereoscopic 3D, a few simplified effects |
 | Controller | GameCube controller (analog triggers) | 3DS buttons (shoulder buttons are digital); remap them in the port's controls page |
 | Frame rate | 60 FPS (59.94 Hz) | 60 game updates per second. The 3DS drops a single frame about every 12 seconds to stay in step with Dolphin's 59.94 Hz. |

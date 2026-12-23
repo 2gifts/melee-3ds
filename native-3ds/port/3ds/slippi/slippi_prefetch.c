@@ -4,10 +4,9 @@
  * console) while the PC peer waits at its first frame. These are the files a
  * match load opens, measured with the open log on each legal stage: the ones
  * every match uses, the stage's, and this player's fighter. Read from the boot
- * menu (START), in that order, until the 10 MB budget is spent. Nothing is read
- * in the background later: SD reads while matching and connecting kept the
- * opponent's selections from arriving on the console. config.ini prefetch=0
- * turns this off. */
+ * menu (START), in that order, until the 10 MB budget is spent. config.ini
+ * prefetch=0 turns this off. The menus' online play reads ahead in the
+ * background instead (slippi_ahead_shared). */
 #include <stdio.h>
 #include <string.h>
 
@@ -41,6 +40,45 @@ static const struct {
     {"Pc", "Pk", "pichu"}, {"Gn", "Gn", "ganon"},
 };
 
+void mp_native_file_ahead(const char *name, int pinned);
+
+/* What the first match opens whoever plays, measured with the open log on the
+ * console: the VS splash (first, it comes first), then the match. */
+void slippi_ahead_shared(void)
+{
+    static const char *const files[] = {
+        "GmIntEz.dat", "TyDatai.usd", "IrAls.usd", "IrRdMap.usd", "SdIntro.dat", "PlCo.dat",
+        "audio/intro_es.hps", "audio/us/nr_1p.ssm",
+        "LbRf.dat", "PdPm.dat", "GmPause.usd", "IfCoGet.dat", "LbBf.dat",
+    };
+    for (unsigned i = 0; i < sizeof files / sizeof files[0]; i++) {
+        mp_native_file_ahead(files[i], 1);
+    }
+}
+
+/* A fighter's sound bank. The engine's own preload covers the fighter's other
+ * files on the character select, for both players. */
+void slippi_ahead_sounds(int character)
+{
+    char name[32];
+    if (character < 0 || character >= 26) {
+        return;
+    }
+    snprintf(name, sizeof name, "audio/us/%s.ssm", fighters[character].bank);
+    mp_native_file_ahead(name, 0);
+}
+
+/* The stage, with its sounds and what it opens during the match: read while the
+ * VS splash plays. */
+void slippi_ahead_stage(int stage)
+{
+    for (unsigned i = 0; i < sizeof stage_files / sizeof stage_files[0]; i++) {
+        for (unsigned k = 0; stage_files[i].stage == stage && k < 6 && stage_files[i].files[k] != NULL; k++) {
+            mp_native_file_ahead(stage_files[i].files[k], 0);
+        }
+    }
+}
+
 static unsigned done_files, done_total;
 
 static void cache(const char *name)
@@ -64,7 +102,7 @@ static void fighter_core(const char *code)
 /* Files a stage opens during the match, not at its load: Pokemon Stadium's
  * transformations (one SD open, ~300 ms, each time it changes; the console
  * then runs behind the PC). Read once the match's stage is known, which may
- * be the opponent's pick, during the match load. */
+ * be the opponent's pick; the VS splash has usually read them by then. */
 void slippi_prefetch_stage_extras(int stage)
 {
     static const char *const stadium[] = {"GrPs1.dat", "GrPs2.dat", "GrPs3.dat", "GrPs4.dat"};
