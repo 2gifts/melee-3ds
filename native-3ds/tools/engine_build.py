@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
-from build import ROOT, UPSTREAM, prepare, common_flags, local_clang, EXE
+from build import ROOT, UPSTREAM, prepare, common_flags, engine_clang, EXE
 from be8_object import convert
 from engine_encoding import shift_jis_literals
 
@@ -23,7 +23,7 @@ def compile_engine(jobs=6,sanitize=False,output_directory=None,clamped_shade=Fal
     if material_program and not (clamped_shade and output_directory):raise ValueError('Material program experiment requires an isolated clamped-shade test build')
     if lto and output_directory is None:raise ValueError('LTO requires an isolated engine output directory')
     if lto_scope not in ('all','support'):raise ValueError('Unknown engine LTO scope')
-    cc = local_clang()
+    cc = engine_clang()
     includes = prepare()
     out = Path(output_directory) if output_directory else ROOT / 'build/engine-be8'
     if not out.is_absolute():out=ROOT/out

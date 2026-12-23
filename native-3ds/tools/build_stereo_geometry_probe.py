@@ -6,7 +6,7 @@ game's production stereo renderer is untouched.
 """
 from pathlib import Path
 import argparse, hashlib, json, subprocess
-from build import ROOT, local_clang
+from build import ROOT, engine_clang
 from linker_layout import prepare_layout
 
 OUT = ROOT/'build/stereo-geometry-probe'
@@ -129,7 +129,7 @@ def main():
         data = binary.read_bytes()
         binaries.append(f'const unsigned char {name}[] __attribute__((aligned(4)))={{'+','.join(map(str,data))+'};\n'+f'const unsigned {name}_size={len(data)};')
     (OUT/'shaders.c').write_text('\n'.join(binaries))
-    cc = Path(local_clang()); sdk = ROOT/'.toolchain/devkitpro'; arm = sdk/'devkitARM'
+    cc = Path(engine_clang()); sdk = ROOT/'.toolchain/devkitpro'; arm = sdk/'devkitARM'
     arch = ['--no-default-config','--target=arm-none-eabi','-mcpu=mpcore','-mfpu=vfp','-mfloat-abi=hard','-mtp=soft']
     objects = []
     for source in [ROOT/'tests/stereo_geometry_probe.c', OUT/'shaders.c',

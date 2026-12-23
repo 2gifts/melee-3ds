@@ -8,7 +8,7 @@ The documented build route uses **64-bit Windows, Git, Python 3.11 or newer**, s
 
 ## Build on macOS
 
-Double-click **`native-3ds/Build Melee CIA.command`** and choose your Melee `.iso` (US v1.02). You need Apple's command line tools (`xcode-select --install`), Python 3.11 or newer, an internet connection and about 8 GB of free space. devkitPro is not needed: the builder downloads the same pinned compiler and SDK as the Windows route into this folder. The SD card folders end up in `dist/native-alpha/`.
+Double-click **`native-3ds/Build Melee CIA.command`** and choose your Melee `.iso` (US v1.02). You need Apple's command line tools (`xcode-select --install`), Python 3.11.4 or newer, an internet connection and about 8 GB of free space. devkitPro is not needed: the builder downloads the same pinned compiler and SDK as the Windows route into this folder. The SD card folders end up in `dist/native-alpha/`.
 
 ## Build the game and SD files
 

@@ -3,7 +3,7 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
-from build import ROOT, prepare, local_clang, common_flags, run, EXE
+from build import ROOT, prepare, engine_clang, common_flags, run, EXE
 from engine_build import compile_engine
 
 
@@ -66,7 +66,7 @@ def main():
     if args.profile=='fresh':out=Path(str(out)+'-fresh')
     if not out.is_absolute():out=ROOT/out
     out.mkdir(parents=True,exist_ok=True)
-    cc=local_clang();bin=Path(cc).parent
+    cc=engine_clang();bin=Path(cc).parent
     sdk=ROOT/'.toolchain/devkitpro';arm=sdk/'devkitARM'
     arch=['--no-default-config','--target=arm-none-eabi','-mcpu=mpcore',
           '-mfpu=vfp','-mfloat-abi=hard','-mtp=soft']

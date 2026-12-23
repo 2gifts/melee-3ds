@@ -5,12 +5,12 @@ import subprocess
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from build import ROOT, UPSTREAM, prepare, common_flags, local_clang
+from build import ROOT, UPSTREAM, prepare, common_flags, engine_clang
 from engine_build import LIBC, INLINE_MATH
 from engine_overlays import adapt
 
 includes = prepare() + ['-isystem', str(ROOT / '.toolchain/devkitpro/devkitARM/arm-none-eabi/include')]
-flags = [local_clang(), '--no-default-config', '--target=armeb-none-eabi', '-mcpu=mpcore',
+flags = [engine_clang(), '--no-default-config', '--target=armeb-none-eabi', '-mcpu=mpcore',
          '-mfpu=vfp', '-mfloat-abi=hard', '-mtp=soft', *common_flags(),
          '-fno-builtin', '-DMP_GAME_ABI', '-Dmain=mp_engine_main', '-D__eabi=mp_engine_eabi',
          '-D__assert=mp_be_assert', '-fno-short-enums', *('-D' + n + '=mp_be_' + n for n in LIBC),

@@ -91,8 +91,15 @@ MAKEROM = _HOME / ("makerom/makerom" + EXE)
 
 
 def local_clang():
-    found = sorted((ROOT / ".toolchain").glob("llvm-mingw-*/bin/clang" + EXE))
+    found = sorted((ROOT / ".toolchain").glob("llvm-mingw-*/bin/clang.exe"))
     return str(found[-1]) if found else shutil.which("clang") or shutil.which("cc")
+
+
+def engine_clang():
+    """The compiler for ARM objects. llvm-mingw's macOS clang cannot build host
+    programs, so host tests keep using local_clang()."""
+    found = sorted((ROOT / ".toolchain").glob("llvm-mingw-*/bin/clang" + EXE))
+    return str(found[-1]) if found else local_clang()
 
 
 def common_flags():
@@ -132,7 +139,7 @@ def build_3ds(target, cc, includes, smoke=False, be8=False):
     sdk = Path(os.environ.get("DEVKITPRO", ROOT / ".toolchain/devkitpro"))
     arm = Path(os.environ.get("DEVKITARM", sdk / "devkitARM"))
     suffix = ".exe" if os.name == "nt" else ""
-    cc = cc or (local_clang() if clang else arm / "bin" / ("arm-none-eabi-gcc" + suffix))
+    cc = cc or (engine_clang() if clang else arm / "bin" / ("arm-none-eabi-gcc" + suffix))
     if not cc or not Path(cc).exists():
         raise SystemExit("Install devkitPro 3ds-dev and set DEVKITPRO/DEVKITARM")
     out = ROOT / ("build/3ds-smoke" if smoke else "build/3ds")

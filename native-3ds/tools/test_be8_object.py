@@ -9,7 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 from be8_object import convert, EH, SH, SYM, SHN_LORESERVE, SHN_XINDEX
-from build import ROOT, local_clang
+from build import ROOT, engine_clang
 
 
 def fixture(path, existing_index_table):
@@ -90,7 +90,7 @@ def check(path, meta, existing):
 
 def main():
     out = ROOT/'build/be8-object-test'; out.mkdir(parents=True,exist_ok=True)
-    llvm = Path(local_clang()).parent
+    llvm = Path(engine_clang()).parent
     report = []
     for existing in (False,True):
         stem = out/('existing' if existing else 'created')

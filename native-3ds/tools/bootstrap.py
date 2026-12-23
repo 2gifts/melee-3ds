@@ -9,9 +9,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 
 from fetch import fetch, fetch_to
@@ -34,8 +36,12 @@ def checkout(url, commit, path):
             raise RuntimeError(f"Existing {path} has revision {rev}, not the pinned {commit}; "
                                "delete it and run bootstrap again (it was left unchanged)")
         return
-    run("git","clone","--no-checkout","--filter=blob:none",url,path)
-    run("git","-C",path,"checkout","--detach",commit)
+    # Renamed into place only when complete, so an interrupted run can retry.
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=path.name+".partial-",dir=path.parent))
+    run("git","clone","--no-checkout","--filter=blob:none",url,tmp)
+    run("git","-C",tmp,"checkout","--detach",commit)
+    tmp.rename(path)
 
 
 def download(url, dest, sha256, headers=None):
@@ -54,6 +60,36 @@ def download(url, dest, sha256, headers=None):
             tmp.unlink()
             raise RuntimeError(f"Download checksum mismatch: {dest.name}")
     tmp.replace(dest)
+
+
+def mac_compiler(local, lock):
+    directory = local/lock["mac_llvm_directory"]
+    if not directory.exists():
+        archive = local/"downloads/llvm-mingw.tar.xz"
+        download(lock["mac_llvm_url"],archive,lock["mac_llvm_sha256"])
+        # Unpacked aside and renamed, so a half-unpacked compiler is never used.
+        partial = local/"llvm.partial"
+        shutil.rmtree(partial,ignore_errors=True)
+        with tarfile.open(archive) as t:
+            t.extractall(partial,filter="data")
+        (partial/directory.name).rename(directory)
+        shutil.rmtree(partial)
+        archive.unlink()
+    return directory/"bin/clang"
+
+
+def windows_compiler(local, lock):
+    archive = local/"downloads/llvm-mingw.zip"
+    download(lock["llvm_url"],archive,lock["llvm_sha256"])
+    compiler = local/lock["llvm_directory"]/"bin/clang.exe"
+    if not compiler.exists():
+        with zipfile.ZipFile(archive) as z:
+            for item in z.infolist():
+                dest = (local/item.filename).resolve()
+                if not dest.is_relative_to(local.resolve()):
+                    raise RuntimeError("Zip path escapes toolchain directory")
+            z.extractall(local)
+    return compiler
 
 
 def main():
@@ -77,25 +113,7 @@ def main():
         ap.error("Use --portable-mac on macOS, or an installed devkitPro toolchain on Linux")
     lock = json.loads((ROOT/"toolchain.lock.json").read_text())
     local = ROOT/".toolchain"
-    if mac:
-        compiler = local/lock["mac_llvm_directory"]/"bin/clang"
-        if not compiler.exists():
-            archive = local/"downloads/llvm-mingw.tar.xz"
-            download(lock["mac_llvm_url"],archive,lock["mac_llvm_sha256"])
-            with tarfile.open(archive) as t:
-                t.extractall(local,filter="data")
-            archive.unlink()
-    else:
-        archive = local/"downloads/llvm-mingw.zip"
-        download(lock["llvm_url"],archive,lock["llvm_sha256"])
-        compiler = local/lock["llvm_directory"]/"bin/clang.exe"
-        if not compiler.exists():
-            with zipfile.ZipFile(archive) as z:
-                for item in z.infolist():
-                    dest = (local/item.filename).resolve()
-                    if not dest.is_relative_to(local.resolve()):
-                        raise RuntimeError("Zip path escapes toolchain directory")
-                z.extractall(local)
+    compiler = mac_compiler(local,lock) if mac else windows_compiler(local,lock)
     # The host tools: llvm-mingw's clang targets Windows, so macOS uses Apple's.
     exe = "" if mac else ".exe"
     host = ["/usr/bin/clang++","-O2"] if mac else [compiler.with_name("clang++.exe"),"-O2","-static"]

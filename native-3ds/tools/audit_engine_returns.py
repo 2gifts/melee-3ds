@@ -1,9 +1,9 @@
 """Find original-engine functions whose implicit PPC result is lost on ARM."""
 import concurrent.futures, json, subprocess
-from build import ROOT, local_clang
+from build import ROOT, engine_clang
 
 def check(path):
-    result=subprocess.run([local_clang(),'--no-default-config','--target=armeb-none-eabi',
+    result=subprocess.run([engine_clang(),'--no-default-config','--target=armeb-none-eabi',
         '-mcpu=mpcore','-mfpu=vfp','-mfloat-abi=hard','-std=gnu11',
         '-fno-short-enums','-fsyntax-only','-Wno-everything','-Wreturn-type',str(path)],
         capture_output=True,text=True,errors='replace')

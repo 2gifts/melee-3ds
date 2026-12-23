@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from build import ROOT, UPSTREAM, prepare, local_clang, common_flags
+from build import ROOT, UPSTREAM, prepare, engine_clang, common_flags
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
     ap.add_argument("--objects", action="store_true",
                     help="Compile real ARM objects for gameplay/HSD units and archive those that pass")
     args = ap.parse_args()
-    cc = local_clang()
+    cc = engine_clang()
     sdk = ROOT / ".toolchain/devkitpro/devkitARM/arm-none-eabi/include"
     flags = [cc, "--no-default-config", "--target=arm-none-eabi", "-mcpu=mpcore",
              "-mfpu=vfp", "-mfloat-abi=hard", "-std=gnu11", "-fsyntax-only",

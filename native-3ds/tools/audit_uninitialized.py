@@ -1,9 +1,9 @@
 """Find undefined local reads in the adapted game without rebuilding its ELF."""
 import concurrent.futures,json,subprocess
-from build import ROOT,UPSTREAM,prepare,local_clang,common_flags
+from build import ROOT,UPSTREAM,prepare,engine_clang,common_flags
 from engine_build import LIBC
 from engine_overlays import adapt
-flags=[local_clang(),'--no-default-config','--target=armeb-none-eabi','-mcpu=mpcore',
+flags=[engine_clang(),'--no-default-config','--target=armeb-none-eabi','-mcpu=mpcore',
        '-mfpu=vfp','-mfloat-abi=hard','-mtp=soft',*common_flags(),'-fno-builtin',
        '-DMP_GAME_ABI','-fno-short-enums',*('-D'+n+'=mp_be_'+n for n in LIBC),*prepare(),
        '-isystem',str(ROOT/'.toolchain/devkitpro/devkitARM/arm-none-eabi/include'),
