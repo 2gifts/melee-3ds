@@ -317,9 +317,25 @@ What the Azahar runs show:
     | New fighter, PC locks in second | 0.20 s | 2.77 s |
 
     The PC was the slower side each time. With the splash only, a first match took 1.0 s and a new fighter 0.45 s; without a splash a first match took 0.43 s.
-  - The PC would wait only if it loaded faster than that. Its fastest load so far was about 0.1 s after its splash. The 2.77 s is unexplained. Pokemon Stadium is not tested yet.
+  - The PC would wait only if it loaded faster than that. Its fastest load so far was about 0.1 s after its splash. The 2.77 s is unexplained.
+  - **Six more games on the same setup, with full models on the splash (no desyncs).** The 3DS load was 0.09-0.45 s. The slowest was Stadium, with 0.18 s of it spent reading its transformation files after the splash; a later Stadium game, with them already in RAM, took 0.09 s.
+    - The longest wait for the PC was 0-0.7 s in five of the six games. The sixth stopped for 2.6 s a minute into the match, long after loading; whether the PC or the network caused it is unknown.
   - `game.log`: `Slippi load: read ahead <file>`.
   - An earlier background reader was removed on October 3 because the opponent's selections went missing. The first-connection race above was fixed an hour later and has the same symptom, so check first connections after boot.
+- **Full fighter models on the splash (2026-12-23, New 3DS):** both models are in the same file, so there is nothing more to read. Once loaded:
+
+    | Splash | Vertices | Render FPS |
+    |---|---|---|
+    | Online, low-poly models (before) | 2,700 | 60 |
+    | Online | 13,100-15,700 | 60 |
+    | Online, 3D slider up | 28,500 | 60 |
+    | Classic, one opponent | 14,600-16,100 | 60 |
+    | Classic, 2 against 2 | 31,000 | about 45 |
+    | Classic, giant opponent with allies | 27,800 | 53, then 60 |
+    | Classic, team of ten | 7,800 | 60 |
+
+  - The game itself keeps its speed in the 2 against 2 splash; only fewer frames are drawn. There is no low-poly console run of Classic to compare with.
+  - A team of ten is cheap: up to three costumes are drawn once each to an image, and the images are repeated.
 - **Time sync:** the 3DS pads at exactly 60 Hz against Dolphin's 59.94 Hz, so on LAN it drops one frame about every 12 s (`dropping 1 frames`). This is expected and matches what Dolphin does when it is ahead.
 
 ## Open issues
