@@ -472,8 +472,17 @@ int slippi_remote_pad(int frame, unsigned char *out)
 }
 
 int slippi_latest_remote_frame(void) { return g_slippi.remote_head_frame; }
-int slippi_remote_checksum_frame(void) { return g_slippi.remote_checksum_frame; }
-unsigned slippi_remote_checksum(void) { return g_slippi.remote_checksum; }
+
+int slippi_remote_checksum(unsigned *checksum)
+{
+    *checksum = 0;
+    if (!lock_ready) return 0;
+    sp_lock();
+    int frame = g_slippi.remote_checksum_frame;
+    *checksum = g_slippi.remote_checksum;
+    sp_unlock();
+    return frame;
+}
 
 int slippi_time_offset_us(void)
 {

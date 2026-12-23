@@ -289,9 +289,17 @@ int slippi_net_random_byte(void)
     return sp_secure_random(&b, 1) == 0 ? b : (int)(sp_random() >> 24);
 }
 
-int slippi_net_remote_checksum(int *unused) { (void)unused; return slippi_remote_checksum_frame(); }
-int slippi_net_remote_checksum_frame(void) { return slippi_remote_checksum_frame(); }
-unsigned slippi_net_remote_checksum_value(void) { return slippi_remote_checksum(); }
+int slippi_net_remote_checksum(unsigned char *out4)
+{
+    unsigned checksum;
+    int frame = slippi_remote_checksum(&checksum);
+    out4[0] = (unsigned char)(checksum >> 24);
+    out4[1] = (unsigned char)(checksum >> 16);
+    out4[2] = (unsigned char)(checksum >> 8);
+    out4[3] = (unsigned char)checksum;
+    return frame;
+}
+
 int slippi_net_ping_ms(void) { return slippi_ping_us() / 1000; }
 /* The opponent's character once they picked one (for prefetching), else -1. */
 int slippi_net_remote_character(void)

@@ -225,9 +225,7 @@ int slippi_net_match_block(unsigned char *out);
 void slippi_net_new_game(void);
 int slippi_net_send_inputs(int frame, int delay, int finalized_frame, unsigned checksum, const unsigned char *local_pad12,
                            unsigned char *remote_pad12_out);
-int slippi_net_remote_checksum(int *unused);
-int slippi_net_remote_checksum_frame(void);
-unsigned slippi_net_remote_checksum_value(void);
+int slippi_net_remote_checksum(unsigned char *out4);
 int slippi_net_ping_ms(void);
 int slippi_net_random_byte(void);
 
