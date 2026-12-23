@@ -120,7 +120,7 @@ void group_lobby_back(void);
 void group_lobby_back_reset(void);   /* L+R+Start on the stage select: back to the CSS, from any console */
 void group_lobby_busy(int busy);
 void group_lobby_rules(const MpGroupRules *rules);
-void group_menu_sticks(int x, int y, signed char *out);
+void group_menu_input(const signed char *mine, signed char *out);
 int group_door_names(void);                    /* 1: names under the character select doors (0 in builds made with
                                                 * build_game.py --no-door-names) */
 int group_players(void);

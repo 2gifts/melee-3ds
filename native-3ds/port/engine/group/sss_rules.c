@@ -7,9 +7,48 @@ int gr_sss_picker(int lobby_picker)
     return lobby_picker < 4 ? lobby_picker : -1;
 }
 
-int gr_sss_no_cursor(int group, int picker, int me)
+int gr_sss_cursor(int group, int stage_sel, int picker, int me)
 {
-    return group && picker >= 0 && picker != me;
+    if (!group || picker < 0 || picker == me) {
+        return GR_SSS_CURSOR_OWN;
+    }
+    return gr_sss_host_picks(1, stage_sel) ? GR_SSS_CURSOR_NONE : GR_SSS_CURSOR_WATCH;
+}
+
+int gr_sss_cursor_pack(float v, float limit)
+{
+    if (v < -limit) {
+        v = -limit;
+    } else if (v > limit) {
+        v = limit;
+    }
+    return 1 + (int) ((v + limit) * 254.0f / (2.0f * limit) + 0.5f);
+}
+
+int gr_sss_cursor_unpack(int packed, float limit, float *out)
+{
+    if (packed < 1 || packed > 255) {
+        return 0;
+    }
+    *out = (float) (packed - 1) * (2.0f * limit) / 254.0f - limit;
+    return 1;
+}
+
+float gr_sss_cursor_follow(float at, float target)
+{
+    float d = target - at;
+    if (d > -0.05f && d < 0.05f) {
+        return target;
+    }
+    return at + 0.5f * d;
+}
+
+int gr_sss_hover(int cursor, int icon, int unlock, int selected)
+{
+    if (unlock != 0) {
+        return icon;
+    }
+    return cursor == GR_SSS_CURSOR_WATCH ? GR_SSS_ICONS : selected;
 }
 
 int gr_sss_random_to_host(int group, int lob_ok, int host)
