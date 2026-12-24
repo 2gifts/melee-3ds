@@ -143,7 +143,7 @@ int lobby_mii_ok(const uint8_t *mii);
 void lobby_mii_seal(uint8_t *mii);
 
 /* A console's commands to the host. Each returns its length. */
-enum { LCMD_DOOR = 1, LCMD_START = 2, LCMD_STAGE = 3, LCMD_BACK = 4, LCMD_BUSY = 5, LCMD_RESULTS = 6 };
+enum { LCMD_DOOR = 1, LCMD_START = 2, LCMD_STAGE = 3, LCMD_BACK = 4, LCMD_BUSY = 5, LCMD_RESULTS = 6, LCMD_RARE = 7 };
 /* Set door `slot` (any console may edit any door). base: the door's kind as the sender last saw it, plus 1 (0: not
  * known). An edit that keeps that kind while the door's kind has changed since (another console switched it) is
  * dropped: it was made from an older view and would undo that switch. */
@@ -158,6 +158,11 @@ int lobby_cmd_busy(uint8_t *out, int busy, int doors);
 int lobby_cmd_results(uint8_t *out, int ready, int advance);            /* results screen: the sender's ready, and how far a
                                                                          * press moved it on (0: no change) */
 
+/* The rare Pokemon the sender's save lets out of a Poke Ball (LOBBY_RARE_*): sent each time its character select opens. */
+int lobby_cmd_rare(uint8_t *out, int rare);
+#define LOBBY_RARE_MEW 1
+#define LOBBY_RARE_CELEBI 2
+
 /* ---- the host ---- */
 typedef struct {
     lobby_state st;
@@ -168,6 +173,7 @@ typedef struct {
                                     * console that takes such a port meanwhile did not play, and the port counts as ready */
     uint8_t last_tag[LOBBY_SLOTS][LOBBY_TAG_BYTES];   /* each port's last Human tag (a change clears its stars) */
     uint8_t last_tag_ok[LOBBY_SLOTS];
+    uint8_t rare_by[LOBBY_SLOTS];     /* each console's LOBBY_RARE_* bits; 0 until it says (an older version never does) */
     uint8_t in_use_by[LOBBY_SLOTS];   /* the doors each port's console is using; st.in_use is their OR */
     char played_name[LOBBY_SLOTS][LOBBY_NAME_BYTES];   /* the names of the consoles in the running match (lobby_host_name) */
     int8_t turn;                   /* Stage Selection Turns: the port that picked last (-1: none yet; vanilla's vs.loser) */
@@ -223,19 +229,24 @@ int lobby_host_results_over(lobby_host *h, const uint8_t *stars, const uint8_t *
  * Loser Stage Selection rule. */
 void lobby_host_set_loser(lobby_host *h, int port);
 
+/* The rare Pokemon every console here allows (LOBBY_RARE_*), for the match about to start (LOBBY_BLOCK_FLAGS). */
+int lobby_host_rare(const lobby_host *h);
+
 /* Can Start take the lobby to the stage select? at least two doors in use and a fighter in every one, with Teams at
  * least two different teams (as vanilla's READY overlay asks), and no console busy (lobby_state.busy). */
 int lobby_can_start(const lobby_state *s);
 
 /* ---- the match ---- */
 /* Fills out[0..0x13F]: the game info block (Slippi's online template, the host's rules and a door per player), and the
- * trailer: rng_offset, local index (the caller overwrites it per console), delay, alt stage mode, and a zero byte that
- * marks a sudden death game when set (LOBBY_BLOCK_SUDDEN). From the host's StartMeleeRules it takes what the VS rules
+ * trailer: rng_offset, local index (the caller overwrites it per console), delay, alt stage mode, and the flags,
+ * zero here (LOBBY_BLOCK_FLAGS: the caller sets them). From the host's StartMeleeRules it takes what the VS rules
  * menu decides: match kind and timer, friendly fire, pause, score display, item frequency and switch, the
  * self-destruct penalty, the time limit and the damage ratio; the rest of the template stays. Without them (the host's
  * console has not sent them yet) a stock match from the summary. */
 void lobby_build_block(unsigned char *out, const lobby_state *s, unsigned rng_offset, int delay);
-#define LOBBY_BLOCK_SUDDEN 0x13F   /* trailer byte: 1 = a sudden death game after a tie (every console sets it up from its
-                                    * own copy of the last match's result) */
+#define LOBBY_BLOCK_FLAGS 0x13F    /* trailer byte: LOBBY_FLAG_SUDDEN and the match's LOBBY_RARE_* bits */
+#define LOBBY_FLAG_SUDDEN 1        /* a sudden death game after a tie (every console sets it up from its own copy of the
+                                    * last match's result) */
+#define LOBBY_FLAG_RARE_SHIFT 1    /* bits 1 and 2: Mew and Celebi may appear (lobby_host_rare as the match started) */
 
 #endif

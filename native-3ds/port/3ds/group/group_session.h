@@ -26,6 +26,8 @@
  *   test_vs_matches=N    tests (development builds): as a session's first lobby opens, this save's VS match counters
  *                  (the ones the stage unlock and challenger checks read) are raised to N
  *   test_nametag=N       tests (development builds): this console's player has name tag id N - 1 in group matches
+ *   test_rare=N          tests (development builds): this console tells the host its save allows the rare Pokemon N - 1
+ *                  (bit 0 Mew, bit 1 Celebi), whatever it does allow
  *   name=N         this console's name (tests); without it the Mii name, then the system name, then "3DS"
  *   test_screen_name=N, test_screen_name_fail=1   tests: the Mii name's FRD call is skipped; N is its result, or it
  *                  fails (fail wins), so the chain falls to the system name
@@ -48,6 +50,7 @@ typedef struct {
     int test_link_delay_ms;  /* tests: the link thread sleeps this long in each open, join, close and scan */
     int test_vs_matches;     /* tests (development builds): raise this save's VS match counters to N (unlock checks) */
     int test_nametag;        /* tests (development builds): this console plays with name tag id N - 1 (0: off) */
+    int test_rare;           /* tests (development builds): the rare Pokemon bits this console sends, plus 1 (0: off) */
     int test_screen_name_fail;   /* tests: the Mii name (FRD) is skipped and treated as failed */
     char test_screen_name[32];   /* tests: the Mii name (FRD) is skipped and this is its result */
     char name[32];        /* name=: this console's name (tests; UTF-8, up to 10 characters, LW_NAME_MAX) */
@@ -119,6 +122,7 @@ void group_lobby_stage(int stage, int alt_stage);
 void group_lobby_back(void);
 void group_lobby_back_reset(void);   /* L+R+Start on the stage select: back to the CSS, from any console */
 void group_lobby_busy(int busy);
+void group_lobby_rare(int rare);
 void group_lobby_rules(const MpGroupRules *rules);
 void group_menu_input(const signed char *mine, signed char *out);
 int group_door_names(void);                    /* 1: names under the character select doors (0 in builds made with
@@ -129,7 +133,7 @@ void group_game_end(void);
 void group_results_press(int ready, int advance);
 void group_results_end(const unsigned char *stars, const unsigned char *handicap, int loser);
 void group_sudden_death(void);
-int group_test_value(int which);               /* 0 test_vs_matches, 1 test_nametag (development builds; 0 otherwise) */                 /* the match just ended tied: the host starts its sudden death */
+int group_test_value(int which);               /* 0 test_vs_matches, 1 test_nametag, 2 test_rare (development builds; 0 otherwise) */                 /* the match just ended tied: the host starts its sudden death */
 
 /* The online bridge's calls while a group session is open (slippi_net_bridge.h, through net_select.c). */
 int group_net_start(const char *role);         /* "@host" or "@join": an automatic session */
