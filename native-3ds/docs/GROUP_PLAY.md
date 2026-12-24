@@ -130,7 +130,9 @@ Each console uses its own save. Nobody else's progress is copied to yours, and y
 
 Group matches count on your save as Versus matches on one console do:
 
-- your **total VS matches and play time**;
+- your **total VS matches and play time**, and the total KOs, self-destructs and damage of everyone in the match;
+- **coins**: everyone's from the match;
+- the **bonuses** and **fighters used**: everyone's, except CPUs';
 - the **VS Records** (Data → VS Records): every fighter in the match, and your own name tag. Other players' name tags
   belong to their saves, so KOs against them aren't credited to a tag of yours;
 - **stage unlocks, trophies and special messages**, shown after the results;

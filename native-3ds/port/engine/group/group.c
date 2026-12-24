@@ -315,6 +315,39 @@ void mp_group_vs_enter(GameModeState* state)
 static MatchEnd sudden_end;
 static int in_sudden;
 
+/* What vanilla's Versus mode adds to the save outside gmVsMelee_ExitVs, from what everyone in the match did (the same on
+ * every console): the total KOs, self-destructs and damage (gmvsmode.c's own exit), and the fighters used (the match
+ * scene's exit, gmvs.c, which does it only in the game modes it lists: a group's is not one). A sudden death adds
+ * nothing more, as in vanilla. */
+static void count_match(const MatchEnd* end)
+{
+    GrByte pkind[GR_MATCH_SLOTS];
+    int kos[GR_MATCH_SLOTS], sds[GR_MATCH_SLOTS], damage[GR_MATCH_SLOTS];
+    GrMatchTotals t;
+    unsigned used;
+    int i;
+    for (i = 0; i < GR_MATCH_SLOTS; i++) {
+        const MatchPlayerData* p = &end->player_standings[i];
+        pkind[i] = p->pkind;
+        kos[i] = p->x20;
+        sds[i] = p->self_destructs;
+        damage[i] = (int) p->x44;
+    }
+    gr_match_totals(pkind, kos, sds, damage, &t);
+    gm_80162A98(t.kos);
+    gm_RecordSelfDestructs(t.self_destructs);
+    gm_80162A4C(t.damage);
+    used = gr_match_used_slots(pkind, gm_WasMatchCanceled(end->outcome));
+    for (i = 0; i < GR_MATCH_SLOTS; i++) {
+        if (used >> i & 1) {
+            gmMainLib_8015D00C(gm_CKindToSelKind(end->player_standings[i].ckind));
+        }
+    }
+    logf_("Group: this save's totals: +%d KOs (now %d)\n", t.kos, *gmMainLib_GetKOTotal());
+    logf_("Group: this save's totals: +%d self-destructs, +%d damage\n", t.self_destructs, t.damage);
+    logf_("Group: this save's fighters used in VS: %08x\n", gmMainLib_8015ED98()->xC, 0);
+}
+
 /* After the match: the results screen, or, when the match was tied (as vanilla decides it), a sudden death. Every
  * console reaches the same decision from the same result; the host starts the sudden death game, everyone waits for
  * it (one that does not come shows the tied match's results). */
@@ -322,6 +355,7 @@ void mp_group_vs_exit(GameModeState* state, int results_state, int sudden_state)
 {
     MatchExitInfo* exit = gm_GetGameModeStateExitData(state);
     gmVsMelee_ExitVs(state, (u8) results_state, (u8) results_state);
+    count_match(&exit->match_end);
     gm_SetNextGameModeStateId(results_state);
     in_sudden = 0;
     if (!gm_MatchHasMultipleWinners(&exit->match_end)) {
@@ -353,8 +387,32 @@ static GrResultsState results_st;  /* frames before "busy" goes to the host agai
 static int prize_due;              /* this save earned a notice or trophy in the match: the prize screen follows */
 static int shown_step, shown_ready;   /* what the log last said about this screen (-1: nothing yet) */
 
-/* Vanilla's checks of this save after a VS match (gmVsMelee_ExitResults), each console on its own save: the KO total,
- * stage unlocks by VS matches played, trophies for totals, the special messages ("You played 1000 VS matches"...) and
+/* The match's bonuses, marked as seen in this save. Vanilla does it as the results screen is set up (fn_80174284) and
+ * checks for the "every bonus" trophy as it ends; here the checks run before that setup, so mark them first (again there:
+ * no harm), or that trophy would wait for the next match. */
+static void see_bonuses(const MatchEnd* end)
+{
+    const GrByte* earned[4];
+    GrByte pkind[4];
+    int i, seen = 0;
+    if (fn_801701B8() != 0) {
+        return;   /* vanilla shows and marks none then */
+    }
+    for (i = 0; i < 4; i++) {
+        pkind[i] = end->player_standings[i].pkind;
+        earned[i] = end->x44C[i].x0;
+    }
+    for (i = 0; i < GR_BONUSES; i++) {
+        if (gr_results_bonus_seen(pkind, earned, i)) {
+            fn_8016F140(i);
+            seen++;
+        }
+    }
+    logf_("Group: %d different bonuses seen in this match\n", seen, 0);
+}
+
+/* Vanilla's checks of this save after a VS match (gmVsMelee_ExitResults), each console on its own save: the coins
+ * (every Human's), stage unlocks by VS matches played, trophies for totals, the special messages ("You played 1000 VS matches"...) and
  * the trophies for VS matches with one fighter. Not the challenger checks (challenger_on_leave). Run as the results
  * screen opens, not as it ends: they only change save data, and so this console knows during the results whether its
  * prize screen follows, while its busy bit (results_pads) still holds the lobby. Returns 1 when a notice or trophy waits.
@@ -365,6 +423,7 @@ static int save_checks(MatchEnd* end)
     if (!gmVsMelee_WasAnyPlayerHuman(end)) {
         return 0;
     }
+    see_bonuses(end);
     gm_8016247C(gm_801688AC(end));
     stage = gm_80172F00(gmMainLib_8015EDB0()->x0);
     logf_("Group: the save checks: %d VS matches, stage to unlock %d (328: none)\n", gmMainLib_8015EDB0()->x0, stage);

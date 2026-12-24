@@ -1,7 +1,8 @@
 /* Host tests for group play's results screen rules (port/engine/group/results_rules.c): the busy bit, a press kept until
  * the host's results screen, the ready toggles, the lobby's state replayed as presses (both ready ends it, a match with
  * no Human, a cancelled match's wait), the stars, auto handicap (inputs, empty doors, which doors each console's save
- * keeps, cancelled and non-auto matches) and which windows show a console's name. Run by tools/test_group.py. */
+ * keeps, cancelled and non-auto matches), which windows show a console's name, and what the save counts from the match (the
+ * totals, the fighters used, the bonuses seen). Run by tools/test_group.py. */
 #include <group_rules.h>
 #include <stdio.h>
 #include <string.h>
@@ -206,6 +207,33 @@ int main(void)
     {
         GrByte slot[4] = { 0, 1, 0, 3 };
         CHECK(gr_results_name_ports(slot) == 0x5);
+    }
+
+    /* the save's totals: every fighter's, a CPU's too; an empty slot's leftovers never */
+    {
+        GrByte pk[GR_MATCH_SLOTS] = { 0, 1, 3, 0, 3, 3 };
+        int kos[GR_MATCH_SLOTS] = { 3, 2, 50, 1, 50, 50 }, sds[GR_MATCH_SLOTS] = { 0, 1, 50, 2, 50, 50 };
+        int damage[GR_MATCH_SLOTS] = { 310, 120, 999, 45, 999, 999 };
+        GrMatchTotals t;
+        gr_match_totals(pk, kos, sds, damage, &t);
+        CHECK(t.kos == 6 && t.self_destructs == 3 && t.damage == 475);
+        /* the fighters used: every Human's, not a CPU's, and none from a cancelled match */
+        CHECK(gr_match_used_slots(pk, 0) == 0x9);
+        CHECK(gr_match_used_slots(pk, 1) == 0);
+    }
+
+    /* the bonuses seen: any Human's, not a CPU's or an empty door's */
+    {
+        static GrByte earned[4][GR_BONUSES];
+        const GrByte *const table[4] = { earned[0], earned[1], earned[2], earned[3] };
+        GrByte pk[4] = { 0, 1, 0, 3 };
+        earned[0][0] = earned[2][GR_BONUSES - 1] = earned[1][7] = earned[3][8] = 1;
+        earned[1][0] = 1;
+        CHECK(gr_results_bonus_seen(pk, table, 0));
+        CHECK(gr_results_bonus_seen(pk, table, GR_BONUSES - 1));   /* another console's */
+        CHECK(!gr_results_bonus_seen(pk, table, 7));
+        CHECK(!gr_results_bonus_seen(pk, table, 8));
+        CHECK(!gr_results_bonus_seen(pk, table, 9));
     }
 
     printf("group_results: %s\n", failures ? "FAIL" : "ok");

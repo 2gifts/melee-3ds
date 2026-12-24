@@ -318,5 +318,19 @@ int gr_results_auto_hc(int was_auto, int canceled, const GrByte start_hc[4], con
  * named after their console then. A player who drops later keeps the name; a CPU door shows its fighter's. A sudden
  * death keeps the tied match's names (it does not ask again). */
 unsigned gr_results_name_ports(const GrByte slot_type[4]);
+/* What a match adds to the save's running totals. As vanilla's Versus mode: every fighter counts, CPUs included, and a
+ * cancelled match too. pkind: 0 Human, 1 CPU, 3 none. */
+#define GR_MATCH_SLOTS 6
+typedef struct GrMatchTotals {
+    int kos, self_destructs, damage;
+} GrMatchTotals;
+void gr_match_totals(const GrByte pkind[GR_MATCH_SLOTS], const int kos[GR_MATCH_SLOTS],
+                     const int self_destructs[GR_MATCH_SLOTS], const int damage[GR_MATCH_SLOTS], GrMatchTotals *out);
+/* The slots whose fighter the save marks as used in a match (Marth's "every starter" requirement): every Human's, on
+ * every console, unless the match was cancelled. */
+unsigned gr_match_used_slots(const GrByte pkind[GR_MATCH_SLOTS], int canceled);
+/* The bonuses the save marks as seen: 1 when any Human earned bonus n. earned[i][n]: port i's (nonzero: earned). */
+#define GR_BONUSES 256
+int gr_results_bonus_seen(const GrByte pkind[4], const GrByte *const earned[4], int n);
 
 #endif

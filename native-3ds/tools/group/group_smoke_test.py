@@ -21,6 +21,7 @@ A (Anna) and B (Beeb) boot to the main menu. Then:
 Results: $MELEE_TEST_OUT/group-smoke/ (PNGs, both game.logs, the PC console's log)."""
 import argparse
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -261,6 +262,16 @@ def main():
             wait_scene(c, 8, f'both ready: {c.name} is back on the character select', 180)
             check(f'{c.name}: its VS Records were saved after the match',
                   'Group: VS Records written for this match' in c.log())
+        # what the save counts from the match: the same on both consoles, and Fox (played by both) is marked as used
+        gains, used = [], []
+        for c in (a, b):
+            log = c.log()
+            gains.append(re.findall(r"this save's totals: \+(\d+) KOs|totals: \+(\d+) self-destructs, \+(\d+) damage"
+                                    r'|Group: (\d+) different bonuses seen', log))
+            used.append([int(m, 16) for m in re.findall(r"fighters used in VS: ([0-9a-f]{8})", log)])
+        check('both saves counted the same KOs, self-destructs, damage and bonuses', len(gains[0]) == 3 and
+              gains[0] == gains[1], f'{gains}')
+        check('both saves marked the fighter played as used', all(len(u) == 1 and u[0] != 0 for u in used), f'{used}')
 
         # ---- 5. the host ends the session ----
         notes = b.log().count('group: dialog "')

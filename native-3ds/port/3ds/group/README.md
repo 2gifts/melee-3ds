@@ -19,8 +19,10 @@ Around it:
 - After a match (or its sudden death) every console shows vanilla's results screen. Presses that move it on (Start,
   and the press that leaves its intro) go to the host and come back through the lobby, so every screen takes the same
   steps and ends once every Human player is ready; a console that left counts as ready. Then the host counts the stars
-  and reopens the lobby. Vanilla's own results exit is not run: it would record remote fighters in this console's save
-  and can start a "new challenger" fight or a trophy depending on the save.
+  and reopens the lobby. Each console saves what its player witnessed, everyone's results included, as one GameCube
+  would: the totals and fighters used as the match ends, the bonuses, coins, unlocks and trophies as the results open,
+  the VS Records as they end. Vanilla's own results exit is not run, because it can start a "new challenger" fight in
+  the middle of the group: that one waits until the console leaves the lobby.
 - While a session is open (browsing, the lobby, a match, its results), HOME and sleep are off (`group_system_frame`,
   called each frame from `port/3ds/game.c`); a refused HOME press shows "HOME IS UNAVAILABLE DURING WIRELESS PLAY" on
   the bottom screen for 2 s. A lost session reopens the Host / Join page with its reason (the host left, stopped

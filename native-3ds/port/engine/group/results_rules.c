@@ -142,3 +142,40 @@ unsigned gr_results_name_ports(const GrByte slot_type[4])
     }
     return ports;
 }
+
+void gr_match_totals(const GrByte pkind[GR_MATCH_SLOTS], const int kos[GR_MATCH_SLOTS],
+                     const int self_destructs[GR_MATCH_SLOTS], const int damage[GR_MATCH_SLOTS], GrMatchTotals *out)
+{
+    int i;
+    memset(out, 0, sizeof *out);
+    for (i = 0; i < GR_MATCH_SLOTS; i++) {
+        if (pkind[i] != 3) {
+            out->kos += kos[i];
+            out->self_destructs += self_destructs[i];
+            out->damage += damage[i];
+        }
+    }
+}
+
+unsigned gr_match_used_slots(const GrByte pkind[GR_MATCH_SLOTS], int canceled)
+{
+    unsigned slots = 0;
+    int i;
+    for (i = 0; i < GR_MATCH_SLOTS && !canceled; i++) {
+        if (pkind[i] == 0) {
+            slots |= 1u << i;
+        }
+    }
+    return slots;
+}
+
+int gr_results_bonus_seen(const GrByte pkind[4], const GrByte *const earned[4], int n)
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        if (pkind[i] == 0 && earned[i][n] != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
