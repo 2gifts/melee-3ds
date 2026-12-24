@@ -7,6 +7,16 @@ int gr_pause_legend_shown(int group, int me, int pauser)
     return !group || pauser == me;
 }
 
+int gr_rare_in_block(unsigned flags)
+{
+    return flags >> 1 & (GR_RARE_MEW | GR_RARE_CELEBI);
+}
+
+int gr_rare_allowed(int group, int match_rare, int which, int save)
+{
+    return group ? (match_rare & which) != 0 : save != 0;
+}
+
 int gr_pause_shot_allowed(int online, int group, int me, int pauser)
 {
     return (!online || group) && gr_pause_legend_shown(group, me, pauser);

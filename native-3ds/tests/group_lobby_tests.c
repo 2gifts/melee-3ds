@@ -700,6 +700,33 @@ int main(void)
         CHECK(lobby_host_command(&u, 0, c, lobby_cmd_stage(c, 0x20, 0)) & LOBBY_START_MATCH);   /* the host's CPU seat picks */
     }
 
+    /* Mew and Celebi: only what every console here allows; one that has not said allows neither */
+    {
+        lobby_host u;
+        uint8_t c[8];
+        const int both = LOBBY_RARE_MEW | LOBBY_RARE_CELEBI;
+        lobby_host_init(&u, 0x3);
+        CHECK(lobby_host_rare(&u) == 0);
+        lobby_host_command(&u, 0, c, lobby_cmd_rare(c, both));
+        CHECK(lobby_host_rare(&u) == 0);
+        lobby_host_command(&u, 1, c, lobby_cmd_rare(c, LOBBY_RARE_MEW));
+        CHECK(lobby_host_rare(&u) == LOBBY_RARE_MEW);
+        CHECK(!lobby_host_command(&u, 1, c, 1) && lobby_host_rare(&u) == LOBBY_RARE_MEW);   /* too short */
+        lobby_host_command(&u, 2, c, lobby_cmd_rare(c, 0));                                  /* nobody is on that port */
+        CHECK(lobby_host_rare(&u) == LOBBY_RARE_MEW);
+        lobby_host_command(&u, 1, c, lobby_cmd_rare(c, both));                               /* it unlocked the rest */
+        CHECK(lobby_host_rare(&u) == both);
+        lobby_host_match_began(&u, 0);
+        lobby_host_sync(&u, 0x7);                                                            /* joins in the match */
+        CHECK(lobby_host_rare(&u) == 0);
+        lobby_host_command(&u, 2, c, lobby_cmd_rare(c, both));                               /* taken in any phase */
+        CHECK(lobby_host_rare(&u) == both);
+        lobby_host_sync(&u, 0x5);
+        CHECK(lobby_host_rare(&u) == both);                                                  /* who left has no say */
+        lobby_host_sync(&u, 0x7);
+        CHECK(lobby_host_rare(&u) == 0);                                                     /* a new console there */
+    }
+
     printf("group_lobby: ok\n");
     return 0;
 }

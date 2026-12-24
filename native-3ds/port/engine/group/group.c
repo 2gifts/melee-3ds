@@ -182,6 +182,30 @@ static void stars_from_lobby(void)
     }
 }
 
+/* Mew and Celebi (group_rules.h): what the running group match allows; -1 outside one. */
+static int match_rare = -1;
+
+/* This save's own answer, for the host. Sent each time the lobby opens: the last match may have unlocked something. */
+static void send_rare(void)
+{
+    int rare = (gm_80164ABC() ? GR_RARE_MEW : 0) | (gm_80165084() ? GR_RARE_CELEBI : 0);
+    int test = mp_platform_group_test_value(2);
+    if (test > 0) {
+        rare = test - 1;   /* tests: test_rare */
+    }
+    mp_platform_group_lobby_rare(rare);
+}
+
+int mp_group_mew_allowed(void)
+{
+    return gr_rare_allowed(match_rare >= 0, match_rare, GR_RARE_MEW, gm_80164ABC());
+}
+
+int mp_group_celebi_allowed(void)
+{
+    return gr_rare_allowed(match_rare >= 0, match_rare, GR_RARE_CELEBI, gm_80165084());
+}
+
 void mp_group_css_enter(GameModeState* state)
 {
     if (!session_seen) {
@@ -205,6 +229,7 @@ void mp_group_css_enter(GameModeState* state)
         }
     }
     stars_from_lobby();
+    send_rare();
     gmVsMelee_EnterCss(state, gmVsMelee_GetVsData(), VS_MELEE);
 }
 
@@ -792,7 +817,7 @@ void mp_group_check_block(const StartMeleeData* vanilla, const unsigned char* bl
     static const unsigned char player_bytes[] = { 2, 8, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F };
     const unsigned char* v = (const unsigned char*) vanilla;
     int i, k, diffs = 0;
-    if ((block[0x13C] & 3) != 0 || block[0x13F] != 0) {
+    if ((block[0x13C] & 3) != 0 || (block[0x13F] & 1)) {
         return;   /* joiners have no vanilla copy of the host's rules; a sudden death is not built from the rules */
     }
     for (i = 0; i < 0x38; i++) {
@@ -834,7 +859,9 @@ void mp_group_match_begin(StartMeleeData* data, int local_index, const unsigned 
 {
     MpGroupLobby lobby;
     int i, j;
-    if (block[0x13F] == 1) {
+    match_rare = gr_rare_in_block(block[0x13F]);
+    logf_("Group: every console allows: Mew %d, Celebi %d\n", mp_group_mew_allowed(), mp_group_celebi_allowed());
+    if (block[0x13F] & 1) {
         /* A sudden death: the tied match's block, set up as vanilla does from that match's result (the tied players
          * at 1 stock and 300 %, the others out; this console's copy of the result is every console's). The scene set
          * rules.x6 before the block replaced the data. */
@@ -849,7 +876,7 @@ void mp_group_match_begin(StartMeleeData* data, int local_index, const unsigned 
     if (!mp_platform_group_lobby_get(&lobby)) {
         return;
     }
-    if (block[0x13F] != 1) {
+    if (!(block[0x13F] & 1)) {
         /* The results screen's names: every port that is a Human in this match, by the name of its console now. Later
          * roster changes (a console leaving, a new one taking its port) must not change them, and a player who drops
          * keeps theirs; a sudden death keeps the tied match's. */
@@ -901,5 +928,6 @@ void mp_group_match_begin(StartMeleeData* data, int local_index, const unsigned 
 void mp_group_match_exit(void)
 {
     tag_active = 0;
+    match_rare = -1;
     mp_platform_group_game_end();   /* the results screen follows; the host reopens the lobby when it ends */
 }

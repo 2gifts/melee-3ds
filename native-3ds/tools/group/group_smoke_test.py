@@ -10,7 +10,7 @@ A (Anna) and B (Beeb) boot to the main menu. Then:
   3. B's C-stick turns A's camera (the relay), and back at rest.
   4. Both take Fox and A starts: nobody moves, the match is tied, a sudden death follows on both; on the results both
      screens show Anna and Beeb under the windows; both press ready and are back on the character select. Each saved
-     its VS Records.
+     its VS Records. A says its save allows Mew and Celebi, B only Mew (test_rare): both matches allow just Mew, on both.
   5. A goes Back: "End the session?" (B's strip says the host is answering a prompt); "Yes": A lands on "Choose a
      game." (the list open), B there with a notice saying the host left.
   6. A PC console hosts a long match against a CPU; B joins it while it runs: the bottom screen's "Match in progress"
@@ -59,9 +59,9 @@ def main():
     sym = emu.elf_symbols(args.elf)
     results = []
     t0 = time.monotonic()
-    a = Console('A', 24901, sym, out, args.dsx, args.show, 'name=Anna\n', 'group-smoke', LINK_PORT)
+    a = Console('A', 24901, sym, out, args.dsx, args.show, 'name=Anna\ntest_rare=4\n', 'group-smoke', LINK_PORT)
     time.sleep(3)
-    b = Console('B', 24902, sym, out, args.dsx, args.show, 'name=Beeb\n', 'group-smoke', LINK_PORT)
+    b = Console('B', 24902, sym, out, args.dsx, args.show, 'name=Beeb\ntest_rare=2\n', 'group-smoke', LINK_PORT)
     pc_proc = None
 
     def check(name, ok, detail=''):
@@ -272,6 +272,10 @@ def main():
         check('both saves counted the same KOs, self-destructs, damage and bonuses', len(gains[0]) == 3 and
               gains[0] == gains[1], f'{gains}')
         check('both saves marked the fighter played as used', all(len(u) == 1 and u[0] != 0 for u in used), f'{used}')
+        for c in (a, b):
+            allowed = re.findall(r'every console allows: Mew (\d), Celebi (\d)', c.log())
+            check(f'{c.name}: Mew but not Celebi may appear, in the match and its sudden death',
+                  allowed == [('1', '0')] * 2, f'{allowed}')
 
         # ---- 5. the host ends the session ----
         notes = b.log().count('group: dialog "')

@@ -113,6 +113,9 @@ void mp_platform_group_lobby_back_reset(void);   /* L+R+Start on the stage selec
  * rules menu, 4 name entry, 5 the prize screen); bits 4..7: the doors it is using (bit 4 + n: door n), see
  * MpGroupLobby.in_use. */
 void mp_platform_group_lobby_busy(int busy);
+/* The rare Pokemon this console's save lets out of a Poke Ball (GR_RARE_*). The host allows in a match those that every
+ * console in it allows, and sends that in the match block (byte 0x13F, bits 1 and 2). */
+void mp_platform_group_lobby_rare(int rare);
 void mp_platform_group_lobby_rules(const MpGroupRules *rules);
 /* What the character and stage selects share every frame, MP_GROUP_MENU_BYTES per console: the C-stick that turns their
  * camera (x, y: -127..127, the stick times 127), then the stage picker's cursor (x, y: gr_sss_cursor_pack's bytes, 0
@@ -139,13 +142,14 @@ void mp_platform_group_results_press(int ready, int advance);
  * it (vanilla's VsModeData.winner, -1 none) for the Loser Stage Selection rule. Other consoles' calls change nothing. */
 void mp_platform_group_results_end(const unsigned char *stars, const unsigned char *handicap, int loser);
 /* The match that just ended was tied (every console sees the same result): the host starts a sudden death game with the
- * same consoles (block trailer LOBBY_BLOCK_SUDDEN set; each console sets it up from its own copy of the result). Other
+ * same consoles (block trailer flag LOBBY_FLAG_SUDDEN set; each console sets it up from its own copy of the result). Other
  * consoles do nothing here; they wait for that start. */
 void mp_platform_group_sudden_death(void);
 /* Development builds, tests: a group.ini test key, 0 when not set and always in release builds. which 0:
  * test_vs_matches=N (as a session's first lobby opens, this save's VS match counters that its unlock checks read are
  * raised to N: a save one match short of a milestone); 1: test_nametag=N (this console's player plays with name tag
- * id N - 1 in group matches, as if chosen on the character select). */
+ * id N - 1 in group matches, as if chosen on the character select).
+ * 2: test_rare=N (this console sends the rare Pokemon bits N - 1). */
 int mp_platform_group_test_value(int which);
 
 #endif

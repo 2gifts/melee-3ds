@@ -252,6 +252,13 @@ int gr_choose_opens_list(int listing, int reopened);
  * console shows them only while its own port holds the pause. Asked each time the legend is drawn, so a pause taken
  * later by someone else (the dropped pauser's pause ends, another port pauses) is asked about afresh. */
 int gr_pause_legend_shown(int group, int me, int pauser);
+/* Mew and Celebi: vanilla lets each out of a Poke Ball only when this save has unlocked enough. In a group every console
+ * must decide alike, so the match's own bits count instead (GR_RARE_*; the flags byte of its block, 0x13F): those that
+ * every console's save allowed as it started. `save`: what this save says. */
+#define GR_RARE_MEW 1
+#define GR_RARE_CELEBI 2
+int gr_rare_in_block(unsigned flags);
+int gr_rare_allowed(int group, int match_rare, int which, int save);
 /* Pause pictures (port/engine/pause_shot.c): only the pauser takes them, so in a group only the console whose port holds
  * the pause. `online`: a Slippi online match is running (a group match runs on one too); outside a group it has none. */
 int gr_pause_shot_allowed(int online, int group, int me, int pauser);

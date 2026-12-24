@@ -135,6 +135,7 @@ Group matches count on your save as Versus matches on one console do:
 - the **bonuses** and **fighters used**: everyone's, except CPUs';
 - the **VS Records** (Data → VS Records): every fighter in the match, and your own name tag. Other players' name tags
   belong to their saves, so KOs against them aren't credited to a tag of yours;
+- **Mew and Celebi** come out of a Poké Ball only if every console in the match has unlocked them;
 - **stage unlocks, trophies and special messages**, shown after the results;
 - **hidden fighters**: their "new challenger" fight comes when you leave the lobby rather than after the match, so the
   others don't wait for it. Unlike one console, any message or trophy the match earned is shown right away, even when

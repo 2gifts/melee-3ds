@@ -64,6 +64,7 @@ static struct {
     int has_mii;
     uint8_t beacon[LOBBY_BEACON_MAX];
     int beacon_len;
+    uint8_t rare, rare_unsent;     /* this console's LOBBY_RARE_* bits, and 1 until they are on their way to the host */
 } G;
 
 /* ---- settings ---- */
@@ -136,6 +137,7 @@ void group_config_load(group_config *c)
 #ifdef MP_SMOKE_TEST
     c->test_vs_matches = group_ini_int(s, "test_vs_matches", 0);
     c->test_nametag = group_ini_int(s, "test_nametag", 0);
+    c->test_rare = group_ini_int(s, "test_rare", 0);
 #endif
     c->test_screen_name_fail = group_ini_int(s, "test_screen_name_fail", 0);
     {
@@ -309,6 +311,7 @@ static int lobby_start_match(void)
 {
     unsigned char blk[LOBBY_BLOCK_SIZE];
     lobby_build_block(blk, &G.host_lobby.st, sp_random() & 0xFFFF, G.cfg.delay);
+    blk[LOBBY_BLOCK_FLAGS] |= (unsigned char)(lobby_host_rare(&G.host_lobby) << LOBBY_FLAG_RARE_SHIFT);
     if (lw_host_start(blk, sizeof(blk)) != 0) return 0;        /* the last game is still ending; try again */
     memcpy(G.last_block, blk, sizeof(blk));
     G.last_block_ok = 1;
@@ -319,7 +322,7 @@ static int lobby_start_match(void)
     return 1;
 }
 
-/* Host: a sudden death after a tie: the last game's block marked LOBBY_BLOCK_SUDDEN (every console turns it into the
+/* Host: a sudden death after a tie: the last game's block marked LOBBY_FLAG_SUDDEN (every console turns it into the
  * sudden death setup from its own copy of the tied result, which lockstep makes identical), a new rng offset, and only
  * the consoles that played that game. */
 static int sudden_start(void)
@@ -327,7 +330,7 @@ static int sudden_start(void)
     unsigned char blk[LOBBY_BLOCK_SIZE];
     unsigned rng = sp_random() & 0xFFFF;
     memcpy(blk, G.last_block, sizeof(blk));
-    blk[LOBBY_BLOCK_SUDDEN] = 1;
+    blk[LOBBY_BLOCK_FLAGS] |= LOBBY_FLAG_SUDDEN;
     blk[0x138] = (unsigned char)(rng >> 24); blk[0x139] = (unsigned char)(rng >> 16);
     blk[0x13A] = (unsigned char)(rng >> 8); blk[0x13B] = (unsigned char)rng;
     if (lw_host_start_again(blk, sizeof(blk)) != 0) return 0;  /* the last game is still ending; try again */
@@ -380,10 +383,22 @@ static void auto_host(void)
     }
 }
 
+/* This console's rare Pokemon, to the host (kept until the command queue has room). */
+static void send_rare(void)
+{
+    uint8_t c[LW_MAX_COMMAND];
+    int n = lobby_cmd_rare(c, G.rare);
+    if (!G.rare_unsent) return;
+    if (G.host) lobby_host_command(&G.host_lobby, G.my_port < 0 ? 0 : G.my_port, c, n);
+    else if (lw_send_command(c, n) != 0) return;
+    G.rare_unsent = 0;
+}
+
 static void lobby_service(void)
 {
     if (G.host) {
         int flags = lobby_host_sync(&G.host_lobby, lw_present());
+        send_rare();
         uint8_t cmd[LW_MAX_COMMAND];
         int from, n;
         while ((n = lw_poll_command(&from, cmd, sizeof(cmd))) > 0) {
@@ -403,7 +418,10 @@ static void lobby_service(void)
             G.match_pending = 0;
         }
         if (!G.view_valid) lobby_publish();
-    } else if (!(G.view_held && G.view_valid)) {
+        return;
+    }
+    send_rare();
+    if (!(G.view_held && G.view_valid)) {
         unsigned v = lw_lobby_version();
         if (v != G.view_version || !G.view_valid) {
             uint8_t b[LW_MAX_LOBBY];
@@ -946,6 +964,16 @@ static void lobby_back(int reset)
 void group_lobby_back(void) { lobby_back(0); }
 void group_lobby_back_reset(void) { lobby_back(1); }
 
+void group_lobby_rare(int rare)
+{
+    sp_lock();
+    if (G.open) {
+        G.rare = (uint8_t)rare;
+        G.rare_unsent = 1;
+    }
+    sp_unlock();
+}
+
 void group_lobby_busy(int busy)
 {
     uint8_t c[LW_MAX_COMMAND];
@@ -1046,7 +1074,7 @@ void group_results_end(const unsigned char *stars, const unsigned char *handicap
 int group_test_value(int which)
 {
     sp_lock();
-    int n = !G.open ? 0 : which == 0 ? G.cfg.test_vs_matches : which == 1 ? G.cfg.test_nametag : 0;
+    int n = !G.open ? 0 : which == 0 ? G.cfg.test_vs_matches : which == 1 ? G.cfg.test_nametag : which == 2 ? G.cfg.test_rare : 0;
     sp_unlock();
     return n;
 }
@@ -1120,7 +1148,7 @@ int group_net_match_block(unsigned char *out)
         out[0x13C] = (unsigned char)group_my_port();
         sp_log("group: match block: %d consoles, stage 0x%02x%02x, fighters %u/%u/%u/%u, types %u/%u/%u/%u, delay %u%s", lw_players(),
                blk[0xE], blk[0xF], blk[0x60], blk[0x84], blk[0xA8], blk[0xCC], blk[0x61], blk[0x85], blk[0xA9], blk[0xCD], blk[0x13D],
-               blk[LOBBY_BLOCK_SUDDEN] ? ", sudden death" : "");
+               blk[LOBBY_BLOCK_FLAGS] & LOBBY_FLAG_SUDDEN ? ", sudden death" : "");
         sp_log("group: match rules %02x %02x %02x %02x, teams %u, items %02x, time limit %u s, damage ratio %02x%02x", blk[0], blk[1],
                blk[2], blk[3], blk[8], blk[0xB], (unsigned)blk[0x12] << 8 | blk[0x13], blk[0x30], blk[0x31]);
     }
