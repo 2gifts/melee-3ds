@@ -473,6 +473,22 @@ unsigned mp_bottom_css(unsigned slot)
             } else {
                 ftParts_800750C8(fighter, 0, 1);
             }''')
+        # Fighters the 4:3 view rejects but the widened one shows (wide_fighter.c).
+        for old,new in (('    if (!fp->x221F_b3 && ftLib_80086A8C(gobj)) {','''    extern bool mp_wide_fighter_begin(HSD_GObj*);
+    extern void mp_wide_fighter_end(void);
+    bool mp_wide_only = false;
+
+    if (!fp->x221F_b3 && (ftLib_80086A8C(gobj) || (mp_wide_only = mp_wide_fighter_begin(gobj)))) {'''),
+            ('''                                  fp->x5AC.xC[4] != NULL ? false : true);
+        }
+''','''                                  fp->x5AC.xC[4] != NULL ? false : true);
+        }
+        if (mp_wide_only) {
+            mp_wide_fighter_end();
+        }
+''')):
+            assert changed.count(old)==1
+            changed=changed.replace(old,new)
         out=ROOT/'build/overlays'/source.name;out.parent.mkdir(parents=True,exist_ok=True)
         out.write_text(changed,encoding='utf-8');return out
     if source.name=='grizumi.c':
