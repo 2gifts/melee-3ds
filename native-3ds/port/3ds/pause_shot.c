@@ -60,8 +60,8 @@ unsigned mp_native_shot_depth(unsigned depth)
 }
 
 /* Each frame the pause screen can take a picture: 1 to take one now.
- * Only the pauser takes pictures; on one console that is always the player
- * here (pauser: the pausing player's port). */
+ * Only the pauser takes pictures: the engine asks only on the console that
+ * plays the pausing port (pauser), which on one console is always this one. */
 unsigned mp_native_shot_poll(unsigned z_allowed, unsigned pauser)
 {
     (void) pauser;

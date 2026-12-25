@@ -60,6 +60,8 @@ void mp_slippi_replay_body_begin(void);
 struct PADStatus;
 int mp_slippi_online_configured(void);
 int mp_slippi_online_active(void);
+/* Automated tests (test_shot_frame=N): 1 once, from frame N, to take a pause picture. */
+int mp_slippi_online_test_shot(void);
 void mp_slippi_online_boot_mode(unsigned char* mode);
 int mp_slippi_online_wait_match(void);
 const unsigned char* mp_slippi_online_pending_block(void);
@@ -72,6 +74,7 @@ void mp_slippi_online_match_exit(void);
 void mp_slippi_record_online_begin(void);
 void mp_slippi_record_online_frame(int engine_frame);
 void mp_slippi_record_online_inputs(const unsigned char* port0, const unsigned char* port1, unsigned checksum);
+void mp_slippi_record_online_inputs_ports23(const unsigned char* port2, const unsigned char* port3);   /* group play: a J record */
 void mp_slippi_record_online_end(void);
 /* The menu flow (online_mode.c): take the negotiated match block (1 = ready),
  * this console's port index in it, the files a match needs. */
