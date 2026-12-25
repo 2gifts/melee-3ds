@@ -10,8 +10,11 @@ u64 mp_native_idle_ticks; /* Engine thread waiting for retrace/alarms (thread lo
  * so report its error instead of waiting forever. */
 void mp_native_idle(void){extern void mp_native_gx_check(void);mp_native_gx_check();++mp_native_idle_count;u64 start=svcGetSystemTick();svcSleepThread(1000000);mp_native_idle_ticks+=svcGetSystemTick()-start;}
 extern unsigned mp_native_frame_number(void);
+/* Slippi replay/online runs turn the smoke build's scripted input off. */
+volatile unsigned mp_slippi_no_scripts;
 static unsigned scripted_keys(void){
 #ifdef MP_SMOKE_TEST
+    if(mp_slippi_no_scripts)return 0;
     /* Repeat a short A press to dismiss the original no-memory-card prompt. */
     unsigned f=mp_native_frame_number();if(f>90&&f<485&&f%120<5)return KEY_A|(f>=300?KEY_START:0);
     if(f>=600&&f<725&&f%60<5)return KEY_DDOWN;
@@ -31,7 +34,7 @@ static u32 test_sequence,test_until;
 static void test_pad(u32*buttons,circlePosition*stick,circlePosition*sub){
     u32 f=mp_native_frame_number();
     if(mp_test_control.sequence){if(test_sequence!=mp_test_control.sequence){test_sequence=mp_test_control.sequence;test_until=f+mp_test_control.frames;}*buttons=f<test_until?mp_test_control.buttons:0;stick->dx=f<test_until?mp_test_control.x*156/80:0;stick->dy=f<test_until?mp_test_control.y*156/80:0;sub->dx=f<test_until?mp_test_control.cx*156/80:0;sub->dy=f<test_until?mp_test_control.cy*156/80:0;}
-    else {
+    else if(!mp_slippi_no_scripts){
         if(f>=850&&f<885){stick->dx=25*156/80;stick->dy=156;}
         if(f>=900&&f<908)stick->dx=-156;
         if(f>=930&&f<935)stick->dy=-117;
@@ -57,9 +60,15 @@ void mp_native_pad(void*output){u8*p=output;memset(p,0,48);for(int i=1;i<4;++i)p
     unsigned battle=pad_battle&&!(mp_native_camera_mode&&mp_native_camera_control&&mp_native_camera_match);
     button=mp_native_map_keys(key,battle);
     test_pad(&button,&stick,&sub);
+    u32 held=key;
 #ifdef MP_SMOKE_TEST
     if(mp_test_keys)button|=mp_native_map_keys(mp_test_keys,battle);
+    held|=mp_test_keys;
 #endif
+    /* Slippi Direct: the code keyboard takes the controls; locked in, A/B/X/Y
+     * cannot unselect or recolour (port/3ds/slippi/slippi_ui.c). */
+    {extern unsigned slippi_ui_pad(unsigned,unsigned,int*);int zero;button=slippi_ui_pad(held,button,&zero);
+     if(zero)stick.dx=stick.dy=sub.dx=sub.dy=0;}
     p[0]=button>>8;p[1]=button;p[2]=stick.dx*80/156;p[3]=stick.dy*80/156;p[4]=sub.dx*80/156;p[5]=sub.dy*80/156;p[6]=(button&0x40)?255:0;p[7]=(button&0x20)?255:0;p[8]=(button&0x100)?255:0;p[9]=(button&0x200)?255:0;
     /* Camera Mode: port 4 is the camera controller (bottom.c). */
     if(mp_native_camera_mode){p[3*12+10]=0;if(mp_native_camera_control&&mp_native_camera_match){memcpy(p+36,p,10);memset(p,0,10);}}}

@@ -15,10 +15,12 @@ volatile unsigned mp_performance_no_shadows=1;
  * likewise while Camera Mode takes and saves a picture, so the picture
  * shows them. The Training menu keeps low poly: the simulation goes on
  * behind it. On the results screen the winners (a whole team in team
- * battles) pose in full models while the others clap in low poly. */
+ * battles) pose in full models while the others clap in low poly. The VS
+ * splash (Classic mode and online) shows full models up close. */
 int mp_performance_fighter_low_poly(int slot){
     extern unsigned mp_bottom_scene; /* the scene's GameSceneKind */
     if(!mp_performance_low_poly)return 0;
+    if(mp_bottom_scene==GS_INTRO_EASY)return 0;
     if(mp_bottom_scene==GS_RESULTS){
         const MatchEnd*m=fn_80174274();
         if(m&&slot>=0&&slot<GM_MAX_PLAYERS){

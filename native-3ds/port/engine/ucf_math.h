@@ -12,6 +12,12 @@ static int mp_ucf_rim(float x,float y){
     int iy=(int)(float)((double)y*80.0-(double)0.0001f)+2;
     return ix*ix+iy*iy>6400;
 }
+/* fmadds as Dolphin computes it (the PC peer is Dolphin): the exact product
+ * plus c rounded to double, then to float. Equal to the plain double sum,
+ * because a float*float product is exact in double. */
+static float mp_ucf_fmadds(float a,float b,float c){
+    return (float)((double)a*(double)b+(double)c);
+}
 static void mp_ucf_cardinal(int x,int y,float*fx,float*fy){
     if((x<=-80||x>=80)&&y>=-6&&y<=6){*fx=x<0?-1.f:1.f;*fy=0;}
     else if((y<=-80||y>=80)&&x>=-6&&x<=6){*fx=0;*fy=y<0?-1.f:1.f;}

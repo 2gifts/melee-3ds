@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <malloc.h>
 #ifdef __3DS__
 #include <3ds.h>
 #endif
@@ -34,6 +35,32 @@ static struct {int id;unsigned char *data;}menu_cache[MENU_FILES];
 static unsigned menu_cache_count,menu_cache_bytes;
 unsigned mp_file_cache_hits,mp_file_cache_read_bytes,mp_file_sd_reads,mp_file_sd_bytes;
 unsigned mp_file_sd_opens,mp_file_sd_open_ticks; /* stream opens, microseconds opening */
+/* Slippi experiment: log each stream open (name, size, ms) while a match loads. */
+volatile unsigned mp_file_log_opens;
+unsigned mp_file_log_bytes;
+/* Slippi experiment: files read into RAM ahead of a match, kept for later
+ * matches. On the console every file open costs 130-250 ms and a match load
+ * opens about 25 files, so a cold load takes several seconds while the PC
+ * peer, which loads in about one, waits at its first frame. */
+/* Files cached in RAM before any networking starts (the boot menu's START,
+ * slippi_prefetch.c), read by the main thread with nothing else running.
+ * Budget: the ordinary heap is 86 MB and a running match uses about 59 MB of
+ * it. */
+/* Online play also keeps what each match load reads (mp_file_log_opens is
+ * on from "match ready" to frame 120): the next game against the same
+ * opponent opens almost nothing (hardware run 10: 27 opens, about 6 s, per
+ * load). Least recently used files go first, never one the current load
+ * used; nothing is kept when the heap would drop under KEEP_HEAP_RESERVE.
+ * Every access is under io_lock once the background reader exists. */
+enum {PREFETCH_MAX=64,PREFETCH_BUDGET=10*1024*1024,KEEP_FILE_MAX=3*1024*1024,KEEP_HEAP_RESERVE=12*1024*1024};
+static struct {int id;unsigned char *data;unsigned used,pinned;} prefetch[PREFETCH_MAX]; /* pinned: never evicted */
+static unsigned prefetch_count,prefetch_bytes,prefetch_clock,keep_floor;
+unsigned mp_prefetch_hits,mp_prefetch_hit_bytes,mp_prefetch_files;
+static const unsigned char *prefetched(int id){
+    unsigned n=__atomic_load_n(&prefetch_count,__ATOMIC_ACQUIRE);
+    for(unsigned i=0;i<n;++i)if(prefetch[i].id==id){prefetch[i].used=++prefetch_clock;return prefetch[i].data;}
+    return NULL;
+}
 #ifdef MP_SMOKE_TEST
 volatile unsigned mp_file_trace;
 #endif
@@ -51,8 +78,8 @@ volatile unsigned mp_file_trace;
  * files keep their disc names. The flat layout still works. */
 enum {INDEX_BUCKETS=4096};
 typedef struct IndexEntry {struct IndexEntry *next;const char *path;unsigned size;char name[];} IndexEntry;
-static IndexEntry *disc_index[INDEX_BUCKETS],*visual_index[INDEX_BUCKETS];
-static unsigned disc_index_count,visual_index_count,disc_foldered,disc_duplicates;
+static IndexEntry *disc_index[INDEX_BUCKETS],*visual_index[INDEX_BUCKETS],*slippi_index[INDEX_BUCKETS];
+static unsigned disc_index_count,visual_index_count,slippi_index_count,disc_foldered,disc_duplicates;
 static unsigned index_hash(const char *name){unsigned h=2166136261u;while(*name)h=(h^(unsigned char)*name++)*16777619u;return h&(INDEX_BUCKETS-1);}
 static const IndexEntry *index_find(IndexEntry *const *table,const char *name){
     for(const IndexEntry *e=table[index_hash(name)];e;e=e->next)if(!strcmp(e->name,name))return e;
@@ -103,17 +130,35 @@ static unsigned index_directory(FS_Archive sdmc,IndexEntry **table,const char *r
     free(subdirs);
     return count;
 }
+static int disc_indexed;
 static void index_files(void){
+    if(disc_indexed)return;disc_indexed=1;
     FS_Archive sdmc;if(R_FAILED(FSUSER_OpenArchive(&sdmc,ARCHIVE_SDMC,fsMakePath(PATH_EMPTY,""))))return;
     u64 start=svcGetSystemTick();
     disc_index_count=index_directory(sdmc,disc_index,"/3ds/melee/files/","","",0);
     unsigned foldered=disc_foldered,duplicates=disc_duplicates;
     visual_index_count=index_directory(sdmc,visual_index,"/3ds/melee/visuals/","","",0);
+    /* Slippi fork: Slippi's patched menu files (tools/slippi/slippi_files.py
+     * applies Slippi Dolphin's VCDIFF patches to this disc's own files). */
+    slippi_index_count=index_directory(sdmc,slippi_index,"/3ds/melee/slippi/files/","","",0);
     FSUSER_CloseArchive(sdmc);
-    char text[256];snprintf(text,sizeof(text),"Disc index: %u files (%u in folders%s), %u visual files; %u ms\n",disc_index_count,foldered,
-        duplicates?"; old flat copies also present, delete them for faster loading":"",visual_index_count,(unsigned)((svcGetSystemTick()-start)/(SYSCLOCK_ARM11/1000)));
+    char text[256];snprintf(text,sizeof(text),"Disc index: %u files (%u in folders%s), %u visual files, %u Slippi files; %u ms\n",disc_index_count,foldered,
+        duplicates?"; old flat copies also present, delete them for faster loading":"",visual_index_count,slippi_index_count,(unsigned)((svcGetSystemTick()-start)/(SYSCLOCK_ARM11/1000)));
     extern void mp_native_log(const char*);mp_native_log(text);
 }
+/* Slippi boot prefetch: the index must exist before files are looked up,
+ * or files kept in subfolders are not found. Later init reuses it. */
+void mp_native_files_index(void){index_files();}
+#else
+void mp_native_files_index(void){}
+#endif
+/* Slippi's patched menu files (MnMaAll + SdMenu) are on the SD card. */
+#ifdef __3DS__
+int mp_native_slippi_menu_files(void){return slippi_index_count&&index_find(slippi_index,"MnMaAll.usd")&&index_find(slippi_index,"SdMenu.usd");}
+int mp_native_slippi_has_file(const char* name){return slippi_index_count&&index_find(slippi_index,name)!=NULL;}
+#else
+int mp_native_slippi_menu_files(void){return 0;}
+int mp_native_slippi_has_file(const char* name){(void)name;return 0;}
 #endif
 /* Disc files found at startup (a complete US v1.02 extraction has 1209). */
 unsigned mp_native_disc_file_count(void){return disc_index_count;}
@@ -142,6 +187,13 @@ int mp_native_file_id(const char *name){
     mp_native_missing_file[0]=0;
     for(unsigned i=0;i<file_count;++i)if(!strcmp(name,files[i].name))return i;
     if(file_count==MAX_FILES)return -1;
+    {const IndexEntry *s=slippi_index_count?index_find(slippi_index,name):NULL;
+     int written=s?snprintf(path,sizeof(path),"sdmc:/3ds/melee/slippi/files/%s",name):-1;
+     if(s&&written>0&&(size_t)written<sizeof(path)){
+        char *copy=strdup(name);if(!copy)return -1;
+        char *resolved=strdup(path);if(!resolved){free(copy);return -1;}
+        unsigned id=file_count;files[id].name=copy;files[id].path=resolved;files[id].size=s->size;
+        __atomic_store_n(&file_count,id+1,__ATOMIC_RELEASE);return id;}}
     /* A name missing from the index (for example, different letter case on
      * the FAT volume) takes the original open-based path below. */
     const IndexEntry *e=disc_index_count?index_find(disc_index,name):NULL;
@@ -202,8 +254,14 @@ static Reader *open_reader(int id){
 #endif
     FILE *stream=fopen(files[id].path,"rb");
 #ifdef __3DS__
+    unsigned open_us=(unsigned)((svcGetSystemTick()-start)/(SYSCLOCK_ARM11/1000000));
     __atomic_fetch_add(&mp_file_sd_opens,1,__ATOMIC_RELAXED);
-    __atomic_fetch_add(&mp_file_sd_open_ticks,(unsigned)((svcGetSystemTick()-start)/(SYSCLOCK_ARM11/1000000)),__ATOMIC_RELAXED);
+    __atomic_fetch_add(&mp_file_sd_open_ticks,open_us,__ATOMIC_RELAXED);
+    if(mp_file_log_opens){
+        extern void mp_native_log(const char*);char text[160];
+        snprintf(text,sizeof(text),"Load: open %s (%u bytes) %u.%u ms\n",files[id].name,files[id].size,open_us/1000,open_us/100%10);
+        mp_native_log(text);
+    }
 #endif
     if(!stream)return NULL;
     /* Keep a bounded set of open, buffered streams. HPS playback revisits
@@ -212,6 +270,8 @@ static Reader *open_reader(int id){
     if(setvbuf(stream,(char*)slot->buffer,_IOFBF,sizeof(slot->buffer))){fclose(stream);return NULL;}
     slot->stream=stream;slot->id=id;slot->position=0;slot->stamp=++reader_clock;return slot;
 }
+static const unsigned char *keep_file(int id);
+static int ahead_reading(int id);
 static int native_file_read(int id,void *dst,unsigned n,unsigned offset){
     if(id<0||(unsigned)id>=__atomic_load_n(&file_count,__ATOMIC_ACQUIRE)||offset>files[id].size||n>INT_MAX||(!dst&&n))return -1;
     if(!n)return 0;
@@ -221,6 +281,10 @@ static int native_file_read(int id,void *dst,unsigned n,unsigned offset){
         if(real<n)memset((unsigned char*)dst+real,0,n-real);
         __atomic_fetch_add(&mp_file_cache_hits,1,__ATOMIC_RELAXED);__atomic_fetch_add(&mp_file_cache_read_bytes,real,__ATOMIC_RELAXED);return n;
     }
+    {const unsigned char *cached=prefetched(id);
+     if(!cached&&mp_file_log_opens&&!ahead_reading(id))cached=keep_file(id);
+     if(cached){memcpy(dst,cached+offset,real);if(real<n)memset((unsigned char*)dst+real,0,n-real);
+        __atomic_fetch_add(&mp_prefetch_hits,1,__ATOMIC_RELAXED);__atomic_fetch_add(&mp_prefetch_hit_bytes,real,__ATOMIC_RELAXED);return n;}}
     Reader *r=open_reader(id);if(!r)return -1;
     if(r->position!=offset&&fseek(r->stream,offset,SEEK_SET))return -1;
     r->position=offset;
@@ -265,6 +329,217 @@ int mp_native_file_read(int id,void *dst,unsigned n,unsigned offset){
     file_read_finished(id,dst,n,offset,result,ticks);
     mp_log_phase(previous);return result;
 }
+static void cache_add(int id,unsigned char *data,unsigned size,unsigned pinned){
+    prefetch[prefetch_count].id=id;prefetch[prefetch_count].data=data;
+    prefetch[prefetch_count].used=++prefetch_clock;prefetch[prefetch_count].pinned=pinned;
+    prefetch_bytes+=size;++mp_prefetch_files;
+    __atomic_store_n(&prefetch_count,prefetch_count+1,__ATOMIC_RELEASE);
+}
+static void cache_remove(unsigned i){
+    prefetch_bytes-=files[prefetch[i].id].size;free(prefetch[i].data);--mp_prefetch_files;
+    prefetch[i]=prefetch[prefetch_count-1];
+    __atomic_store_n(&prefetch_count,prefetch_count-1,__ATOMIC_RELEASE);
+}
+/* Make room for one more file, dropping the least recently used ones last used
+ * before `floor`. 0 if it does not fit the budget or the heap's reserve. */
+static int cache_room(unsigned size,unsigned floor){
+    while(prefetch_bytes+size>PREFETCH_BUDGET||prefetch_count>=PREFETCH_MAX){
+        unsigned victim=PREFETCH_MAX,oldest=0xFFFFFFFFu;
+        for(unsigned i=0;i<prefetch_count;++i)if(!prefetch[i].pinned&&prefetch[i].used<floor&&prefetch[i].used<oldest){oldest=prefetch[i].used;victim=i;}
+        if(victim==PREFETCH_MAX)return 0;
+        cache_remove(victim);
+    }
+#ifdef __3DS__
+    {extern unsigned __ctru_heap_size;struct mallinfo heap=mallinfo();
+     if((unsigned)heap.uordblks+size+KEEP_HEAP_RESERVE>__ctru_heap_size)return 0;}
+#endif
+    return 1;
+}
+/* Read a whole file into the RAM cache now (main thread, before the engine
+ * and the network start). 1 cached, 0 skipped (budget, missing), -1 error. */
+static int file_cache_locked(const char *name){
+    int id=mp_native_file_id(name);
+    if(id<0)return 0;
+    if(prefetched(id))return 1;
+    unsigned size=files[id].size;
+    if(!size||prefetch_bytes+size>PREFETCH_BUDGET||prefetch_count>=PREFETCH_MAX)return 0;
+    unsigned char *data=malloc(size);if(!data)return -1;
+    if(native_file_read(id,data,size,0)!=(int)size){free(data);return -1;}
+    cache_add(id,data,size,0);
+    return 1;
+}
+int mp_native_file_cache(const char *name){
+#ifdef __3DS__
+    if(io_thread)LightLock_Lock(&io_lock);
+#endif
+    int result=file_cache_locked(name);
+#ifdef __3DS__
+    if(io_thread)LightLock_Unlock(&io_lock);
+#endif
+    return result;
+}
+/* A match load starts: files it reads are not evicted for it. */
+void mp_native_file_keep_mark(void){
+#ifdef __3DS__
+    if(io_thread)LightLock_Lock(&io_lock);
+#endif
+    keep_floor=prefetch_clock+1;
+#ifdef __3DS__
+    if(io_thread)LightLock_Unlock(&io_lock);
+#endif
+}
+/* Read a whole file into the cache on its first open during a match load
+ * (one SD open, as streaming it would cost). Streams (.hps) are not kept. */
+static const unsigned char *keep_file(int id){
+    unsigned size=files[id].size;size_t l=strlen(files[id].name);
+    if(!size||size>KEEP_FILE_MAX||(l>4&&!strcmp(files[id].name+l-4,".hps")))return NULL;
+    if(!cache_room(size,keep_floor))return NULL;
+    unsigned char *data=malloc(size);if(!data)return NULL;
+    Reader *r=open_reader(id);if(!r){free(data);return NULL;}
+    if(r->position!=0&&fseek(r->stream,0,SEEK_SET)){fclose(r->stream);r->stream=NULL;free(data);return NULL;}
+    size_t got=fread(data,1,size,r->stream);r->position=(unsigned)got;
+    __atomic_fetch_add(&mp_file_sd_reads,1,__ATOMIC_RELAXED);__atomic_fetch_add(&mp_file_sd_bytes,got,__ATOMIC_RELAXED);
+    if(got!=size){fclose(r->stream);r->stream=NULL;free(data);return NULL;}
+    cache_add(id,data,size,0);
+    return data;
+}
+unsigned mp_native_prefetch_bytes(void){return prefetch_bytes;}
+/* ---- reading ahead on the online character select and VS splash ----
+ * Queued files go into the cache above in the background: the SD reader
+ * thread reads one piece per frame, only when the engine wants nothing from
+ * the disc. Everything else here runs on the main thread. A piece in flight
+ * holds the reader's one request slot, so the engine's own request takes the
+ * finished piece out first (mp_native_file_read_async_begin). */
+enum {AHEAD_MAX=32,AHEAD_PIECE=65536};
+static struct {int id;unsigned pinned;} ahead_queue[AHEAD_MAX];
+static unsigned ahead_queued;
+static struct {unsigned char *data;int id,in_flight,failed;unsigned size,done,piece,pinned,start_ms;} ahead;
+static void cache_lock(void){
+#ifdef __3DS__
+    if(io_thread)LightLock_Lock(&io_lock);
+#endif
+}
+static void cache_unlock(void){
+#ifdef __3DS__
+    if(io_thread)LightLock_Unlock(&io_lock);
+#endif
+}
+static unsigned ahead_ms(void){
+#ifdef __3DS__
+    return (unsigned)(svcGetSystemTick()/(SYSCLOCK_ARM11/1000));
+#else
+    return 0;
+#endif
+}
+/* Its pieces are collected by the read-ahead itself, not kept on read. */
+static int ahead_reading(int id){return ahead.data&&ahead.id==id;}
+static void ahead_piece_done(int result){
+    ahead.in_flight=0;
+    if(result==(int)ahead.piece)ahead.done+=ahead.piece;else ahead.failed=1;
+}
+/* 1 when no piece is in flight (any more). */
+static int ahead_collect(void){
+#ifdef __3DS__
+    if(ahead.in_flight){
+        if(__atomic_load_n(&io_state,__ATOMIC_ACQUIRE)!=2)return 0;
+        int result=io_request.result;
+        __atomic_store_n(&io_state,0,__ATOMIC_RELEASE);
+        ahead_piece_done(result);
+    }
+#endif
+    return 1;
+}
+static void ahead_read_piece(void){
+    ahead.piece=ahead.size-ahead.done<AHEAD_PIECE?ahead.size-ahead.done:AHEAD_PIECE;
+#ifdef __3DS__
+    if(__atomic_load_n(&io_state,__ATOMIC_ACQUIRE))return;
+    io_request.id=ahead.id;io_request.dst=ahead.data+ahead.done;io_request.n=ahead.piece;io_request.offset=ahead.done;io_request.ticks=0;
+    ahead.in_flight=1;
+    __atomic_store_n(&io_state,1,__ATOMIC_RELEASE);LightEvent_Signal(&io_wake);
+#else
+    ahead_piece_done(native_file_read(ahead.id,ahead.data+ahead.done,ahead.piece,ahead.done));
+#endif
+}
+/* The next queued file that is not cached yet and fits. */
+static void ahead_next(void){
+    while(!ahead.data&&ahead_queued){
+        int id=ahead_queue[0].id;unsigned pinned=ahead_queue[0].pinned,size=files[id].size;
+        --ahead_queued;memmove(ahead_queue,ahead_queue+1,ahead_queued*sizeof(*ahead_queue));
+        cache_lock();
+        int room=!prefetched(id)&&size&&size<=KEEP_FILE_MAX&&cache_room(size,0xFFFFFFFFu);
+        cache_unlock();
+        if(!room||!(ahead.data=malloc(size)))continue;
+        ahead.id=id;ahead.size=size;ahead.pinned=pinned;ahead.done=0;ahead.failed=0;ahead.start_ms=ahead_ms();
+    }
+}
+/* Finished or failed: into the cache, or dropped. */
+static void ahead_finish(void){
+    if(!ahead.data||(!ahead.failed&&ahead.done<ahead.size))return;
+    cache_lock();
+    int keep=!ahead.failed&&!prefetched(ahead.id)&&cache_room(ahead.size,0xFFFFFFFFu);
+    if(keep)cache_add(ahead.id,ahead.data,ahead.size,ahead.pinned);
+    cache_unlock();
+    if(!keep)free(ahead.data);
+    ahead.data=NULL;
+#ifdef __3DS__
+    {extern void mp_native_log(const char*);char text[160];
+     snprintf(text,sizeof(text),"Slippi load: read ahead %s (%u KB) in %u ms%s\n",files[ahead.id].name,ahead.size/1024,ahead_ms()-ahead.start_ms,keep?"":", not kept");
+     mp_native_log(text);}
+#endif
+}
+/* Queue a file. Pinned files stay cached until mp_native_file_ahead_end. */
+void mp_native_file_ahead(const char *name,int pinned){
+#ifdef __3DS__
+    if(!io_thread)return;
+#endif
+    int id=mp_native_file_id(name),cached=0;
+    if(id<0)return;
+    cache_lock();
+    for(unsigned i=0;i<prefetch_count;++i)if(prefetch[i].id==id){cached=1;prefetch[i].used=++prefetch_clock;prefetch[i].pinned|=pinned!=0;}
+    cache_unlock();
+    if(cached||(ahead.data&&ahead.id==id)||ahead_queued>=AHEAD_MAX)return;
+    for(unsigned i=0;i<ahead_queued;++i)if(ahead_queue[i].id==id)return;
+    ahead_queue[ahead_queued].id=id;ahead_queue[ahead_queued++].pinned=pinned!=0;
+}
+/* Once a frame; idle: the engine has no disc request of its own. */
+void mp_native_file_ahead_tick(int idle){
+    if(!ahead_collect())return;
+    ahead_finish();
+    if(!idle)return;
+    ahead_next();
+    if(ahead.data)ahead_read_piece();
+}
+/* Finish the file in progress (the match needs it now), forget the rest. */
+void mp_native_file_ahead_drain(void){
+    ahead_queued=0;
+    while(ahead.data){
+        if(ahead_collect()){
+            ahead_finish();
+            if(ahead.data)ahead_read_piece();
+        }
+#ifdef __3DS__
+        if(ahead.data)svcSleepThread(500000);
+#endif
+    }
+}
+/* The match load starts and needs the reader: drop everything unfinished.
+ * Waits for one piece at most. */
+void mp_native_file_ahead_stop(void){
+    ahead_queued=0;
+    while(!ahead_collect()){
+#ifdef __3DS__
+        svcSleepThread(500000);
+#endif
+    }
+    free(ahead.data);ahead.data=NULL;
+}
+/* Leaving online play: stop, and free the pinned files. */
+void mp_native_file_ahead_end(void){
+    mp_native_file_ahead_stop();
+    cache_lock();
+    for(unsigned i=prefetch_count;i-->0;)if(prefetch[i].pinned)cache_remove(i);
+    cache_unlock();
+}
 #ifdef __3DS__
 static void file_worker(void*unused){
     (void)unused;
@@ -292,10 +567,13 @@ void mp_native_files_init(void){
     io_thread=threadCreate(file_worker,NULL,32768,priority>0x18?priority-1:priority,-2,false);
     extern void mp_native_log(const char*);mp_native_log(io_thread?"Background SD reader enabled\n":"Background SD reader unavailable; synchronous fallback\n");
 }
+/* 1 started, 0 not available (read synchronously), -1 busy with a piece of the
+ * read-ahead: ask again. */
 int mp_native_file_read_async_begin(int id,void*dst,unsigned n,unsigned offset){
 #ifdef MP_SMOKE_TEST
     if(mp_async_read_disable)return 0;
 #endif
+    if(!ahead_collect())return -1;
     if(!io_thread||__atomic_load_n(&io_state,__ATOMIC_ACQUIRE))return 0;
     /* Boot-cached menu reads remain immediate; no thread handoff is needed. */
     io_request.id=id;io_request.dst=dst;io_request.n=n;io_request.offset=offset;io_request.ticks=0;
@@ -358,6 +636,7 @@ unsigned mp_native_cache_menus(unsigned budget){
     return menu_cache_bytes;
 }
 void mp_native_files_exit(void){
+    mp_native_file_ahead_end();
 #ifdef __3DS__
     if(io_thread){__atomic_store_n(&io_stop,1,__ATOMIC_RELEASE);LightEvent_Signal(&io_wake);threadJoin(io_thread,U64_MAX);threadFree(io_thread);io_thread=NULL;}
 #endif

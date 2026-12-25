@@ -1,5 +1,6 @@
 #include <3ds.h>
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,7 +9,9 @@
  * Each card file is one Dolphin-compatible .gci in the profile's folder:
  *   sdmc:/3ds/melee/saves/unlocked/  (everything unlocked build)
  *   sdmc:/3ds/melee/saves/fresh/     (fresh save build)
- * The two builds never share saves. Writes go to a temporary file that
+ *   sdmc:/3ds/melee/saves/slippi/    (Slippi Direct beta, everything unlocked)
+ * The builds never share saves. The Slippi beta's folder starts as a copy of
+ * the unlocked build's saves (name tags, rules), which it never writes. Writes go to a temporary file that
  * replaces the previous one, which is kept as .bak; deletions keep a
  * .deleted copy and drop the .bak. A save interrupted mid-write therefore
  * never replaces the last good one, and an orphaned .bak is restored at the
@@ -16,6 +19,10 @@
 #ifdef MP_PROFILE_FRESH
 #define MP_PROFILE 1
 #define MP_SAVE_DIR "sdmc:/3ds/melee/saves/fresh/"
+#elif defined(MP_PROFILE_SLIPPI)
+#define MP_PROFILE 0
+#define MP_SAVE_DIR "sdmc:/3ds/melee/saves/slippi/"
+#define MP_SEED_DIR "sdmc:/3ds/melee/saves/unlocked/"
 #else
 #define MP_PROFILE 0
 #define MP_SAVE_DIR "sdmc:/3ds/melee/saves/unlocked/"
@@ -23,6 +30,131 @@
 extern void mp_native_log(const char* text);
 
 unsigned mp_native_profile(void) { return MP_PROFILE; }
+
+static int exists(const char* path) {
+    struct stat st;
+    return !stat(path, &st);
+}
+
+#ifdef MP_SEED_DIR
+/* The first copy's progress, as empty files in the save folder (the card
+ * lists only .gci files). STARTED without COMPLETE: it was interrupted. */
+#define MP_SEED_STARTED MP_SAVE_DIR "seed-started"
+#define MP_SEED_COMPLETE MP_SAVE_DIR "seed-complete"
+
+static int ends_with(const char* text, const char* end) {
+    size_t n = strlen(text), k = strlen(end);
+    return n > k && !strcmp(text + n - k, end);
+}
+
+static int make_marker(const char* path) {
+    FILE* f = fopen(path, "wb");
+    return f && !fclose(f);
+}
+
+/* Whether the save folder has any save, or what is left of one. -1: unknown. */
+static int has_saves(void) {
+    DIR* dir = opendir(MP_SAVE_DIR);
+    struct dirent* entry;
+    int found = 0;
+    if (!dir)
+        return -1;
+    while (!found && (entry = readdir(dir)) != NULL)
+        found = ends_with(entry->d_name, ".gci") || strstr(entry->d_name, ".gci.") != NULL;
+    closedir(dir);
+    return found;
+}
+
+/* Copy one save under a temporary name, then rename it, so that a .gci is
+ * always whole. 1 copied, 0 nothing to do, -1 failed. */
+static int seed_one(const char* name) {
+    static const char* const kept[] = { "", ".bak", ".deleted" };
+    char from[160], to[160], temporary[160];
+    unsigned char* data = NULL;
+    FILE *in, *out;
+    long size;
+    int ok;
+    snprintf(from, sizeof from, "%s%s", MP_SEED_DIR, name);
+    snprintf(temporary, sizeof temporary, "%s%s.seed", MP_SAVE_DIR, name);
+    /* Never over a save made since, nor one the player deleted. */
+    for (unsigned i = 0; i < sizeof kept / sizeof kept[0]; ++i) {
+        snprintf(to, sizeof to, "%s%s%s", MP_SAVE_DIR, name, kept[i]);
+        if (exists(to)) {
+            remove(temporary);
+            return 0;
+        }
+    }
+    snprintf(to, sizeof to, "%s%s", MP_SAVE_DIR, name);
+    in = fopen(from, "rb");
+    if (!in)
+        return -1;
+    size = fseek(in, 0, SEEK_END) ? -1 : ftell(in);
+    if (size == 0 || size > 4 * 1024 * 1024) { /* not a save */
+        fclose(in);
+        return 0;
+    }
+    ok = size > 0 && !fseek(in, 0, SEEK_SET) && (data = malloc((size_t) size)) != NULL &&
+         fread(data, 1, (size_t) size, in) == (size_t) size;
+    fclose(in);
+    if (ok) {
+        out = fopen(temporary, "wb");
+        ok = out && fwrite(data, 1, (size_t) size, out) == (size_t) size;
+        if (out)
+            ok = !fclose(out) && ok;
+        ok = ok && !rename(temporary, to);
+        if (!ok)
+            remove(temporary);
+    }
+    free(data);
+    return ok ? 1 : -1;
+}
+
+/* Until it has worked once: copy the unlocked build's .gci saves. */
+static void seed_saves(void) {
+    DIR* dir;
+    struct dirent* entry;
+    unsigned copied = 0, failed = 0;
+    char text[128];
+    if (exists(MP_SEED_COMPLETE))
+        return;
+    if (!exists(MP_SEED_STARTED)) {
+        int saves = has_saves();
+        if (saves > 0) {
+            /* In use since before the markers: it stays as the player left it. */
+            make_marker(MP_SEED_COMPLETE);
+            return;
+        }
+        if (saves < 0 || !make_marker(MP_SEED_STARTED))
+            return;
+    }
+    dir = opendir(MP_SEED_DIR);
+    if (!dir) {
+        failed = errno != ENOENT; /* no unlocked saves: nothing to copy */
+    } else {
+        for (;;) {
+            int result;
+            errno = 0;
+            entry = readdir(dir);
+            if (!entry) {
+                /* The SD devoptab reports the end as ENOENT. */
+                failed += errno != 0 && errno != ENOENT;
+                break;
+            }
+            if (strlen(entry->d_name) > 95 || !ends_with(entry->d_name, ".gci"))
+                continue;
+            result = seed_one(entry->d_name);
+            copied += result > 0;
+            failed += result < 0;
+        }
+        closedir(dir);
+    }
+    if (!failed && make_marker(MP_SEED_COMPLETE))
+        remove(MP_SEED_STARTED);
+    snprintf(text, sizeof text, "Saves: copied %u from saves/unlocked to saves/slippi%s\n", copied,
+             failed ? "; incomplete, trying again at the next start" : "");
+    mp_native_log(text);
+}
+#endif
 
 static void ensure_directory(void) {
     static int made;
@@ -32,6 +164,9 @@ static void ensure_directory(void) {
     mkdir("sdmc:/3ds/melee", 0777);
     mkdir("sdmc:/3ds/melee/saves", 0777);
     mkdir(MP_SAVE_DIR, 0777);
+#ifdef MP_SEED_DIR
+    seed_saves();
+#endif
     made = 1;
 }
 
@@ -41,11 +176,6 @@ static int safe_name(const char* name) {
 
 static void path_of(char* out, unsigned size, const char* name, const char* suffix) {
     snprintf(out, size, MP_SAVE_DIR "%s%s", name, suffix);
-}
-
-static int exists(const char* path) {
-    struct stat st;
-    return !stat(path, &st);
 }
 
 void mp_native_card_sync(void);

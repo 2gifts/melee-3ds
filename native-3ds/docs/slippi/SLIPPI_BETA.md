@@ -151,6 +151,10 @@ The 3DS plays online as **your Slippi account**, using the `user.json` file that
 
 **During a match:** the controls are the regular port's (see the main README). Each player's name shows under their damage, along with the delay you're playing with. If the connection drops, **DISCONNECTED** appears, the match ends, and you return to the character select screen.
 
+**Closing the lid:** during a match, the console stays awake and the match goes on. While you're searching or connected in the menus, closing the lid disconnects you first, then the console sleeps. When you open it again, you're on the character select screen.
+
+**The HOME button is off** while you're searching, connected or in a match. Pressing it shows "HOME IS UNAVAILABLE DURING ONLINE PLAY". Disconnect to use HOME.
+
 ---
 
 ## How it differs from Slippi on a PC
@@ -182,15 +186,15 @@ Slippi on PC uses **rollback netcode**:
 | Chat | Quick chat; custom messages set in Slippi Launcher | Quick chat. The 3DS cannot edit custom messages. |
 | Replays | Saved by each PC | Saved by the PC only |
 | Character select | Slippi's online CSS | Slippi's online CSS, plus touch-screen pages for codes, chat and settings |
-| Loading a match | About 1 second | First game about 4–5 s, then usually under a second against the same opponent |
-| VS splash screen | Yes | **No** (skipped to load faster) |
+| Loading a match | About 1 second | Usually under half a second, plus the VS splash (about 2.4 s) |
+| VS splash screen | Yes | Same |
 | Graphics | Dolphin (any resolution) | The 3DS port: native resolution, stereoscopic 3D, a few simplified effects |
 | Controller | GameCube controller (analog triggers) | 3DS buttons (shoulder buttons are digital); remap them in the port's controls page |
 | Frame rate | 60 FPS (59.94 Hz) | 60 game updates per second. The 3DS drops a single frame about every 12 seconds to stay in step with Dolphin's 59.94 Hz. |
 
 ### Other things you might notice
 
-- **The PC waits for the 3DS when a match starts.** The 3DS loads files from the SD card more slowly than a PC, especially the first game. The PC sits at the start of the match until the 3DS is ready. Later games against the same opponent load from memory and start almost at once.
+- **Either side may wait briefly when a match starts.** The 3DS loads most of a match while the VS splash plays, so it is usually ready within half a second of loading on top of the splash. Whichever side is ready first waits at the start of the match for the other.
 - **The gameplay is the same game.** The 3DS runs Slippi's online gameplay rules (UCF 0.84 and Slippi's online codes) on the same Melee engine, frame for frame. If the two ever disagree (a *desync*), the match ends with **DESYNC DETECTED**. That should never happen, so please [report it](#reporting-a-problem).
 - **Performance.** 1v1 runs at full speed on New 3DS. If the 3DS ever renders below 60 FPS on a busy stage, the game itself still runs at full speed. Only the drawing slows down.
 
@@ -243,7 +247,7 @@ Bug reports need facts. Right after the problem:
 
 ## Privacy and your account
 
-- The 3DS talks to **Slippi's matchmaking server** (`mm.slippi.gg`), the same way Slippi Dolphin does, to find your opponent. It then connects **directly** to your opponent's computer.
+- The 3DS talks to **Slippi's matchmaking server** (`matchmaking.slippi.gg`, over an encrypted connection), the same way Slippi Dolphin does, to find your opponent. It then connects **directly** to your opponent's computer.
   - As with any peer-to-peer game, your opponent's computer sees your IP address, and you see theirs.
 - The 3DS sends your login key (`playKey`) **only** to Slippi's matchmaking server. It's never logged or sent anywhere else.
 - The 3DS introduces itself to Slippi's server as a current Slippi Dolphin netplay version, because the server only matches compatible versions. Advanced users can change this with `app_version=` in `SD:/3ds/melee/slippi/config.ini`, for example if Slippi updates and matching stops working.
@@ -258,4 +262,5 @@ Bug reports need facts. Right after the problem:
   - The builder downloads `slpCSS.dat` from there (pinned and hash-checked) and makes the menus from **your** disc.
   - **This is not an official Slippi product.**
 - **[ENet](http://enet.bespin.org/)** (Lee Salzman, MIT license) is used for the network connection.
+- **[Mbed TLS](https://github.com/Mbed-TLS/mbedtls)** (Apache License 2.0) encrypts the connection to Slippi's matchmaking server.
 - The 3DS port and its credits are described in the main [README](../../../README.md) and [third-party notices](../THIRD_PARTY_NOTICES.md).

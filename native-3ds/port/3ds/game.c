@@ -70,6 +70,18 @@ volatile unsigned mp_test_stall;
 volatile unsigned mp_test_suspend,mp_test_suspends; /* HOME Menu suspend stand-in (1 with drain, 2 without) */
 #endif
 unsigned mp_native_frame_number(void){return engine_frames;}
+/* Slippi experiment: called while the engine waits for the opponent
+ * (matchmaking, the next game, or a late remote pad), when no frame is drawn.
+ * Keeps HOME (refused while online, lid.c), the power button and SELECT (quit) working, as frame_main does. */
+void mp_native_log(const char*);
+void mp_native_slippi_wait_poll(void){
+    hidScanInput();
+    unsigned held=hidKeysHeld();
+    if(!aptMainLoop()||((hidKeysDown()&KEY_SELECT)&&!(held&(KEY_ZL|KEY_ZR)))){
+        extern void mp_game_card_flush(void);mp_game_card_flush();
+        mp_native_log("Slippi: quit while waiting for the opponent\n");
+        exit_requested=1;longjmp(failure_return,1);}
+}
 void mp_native_log(const char*);
 #include "frame_rate.h"
 static void flush_log(void);
@@ -229,6 +241,7 @@ void mp_native_frame_main(void)
     hidScanInput();
     unsigned held=hidKeysHeld();mp_native_display_keys(held);
     {extern void mp_native_sound_test_poll(void);mp_native_sound_test_poll();}
+    {extern void slippi_ui_lid_poll(void);slippi_ui_lid_poll();}
     if(!aptMainLoop()||((hidKeysDown()&KEY_SELECT)&&!(held&(KEY_ZL|KEY_ZR)))){
         /* A save written in the last 0.3 s is still in memory (card.c). */
         extern void mp_game_card_flush(void);mp_game_card_flush();
@@ -372,6 +385,15 @@ int main(void)
     }
     mp_native_log("Image layout verified; BE8 relocations prepared at build time\n");
     flush_log();
+    /* Slippi experiment: network self-test when sdmc:/3ds/melee/slippi/config.ini
+     * has selftest=1 (selftest_exit=1 quits afterwards). No config, no effect. */
+    {extern int slippi_selftest_requested(void),slippi_selftest_run(void);
+     int selftest=slippi_selftest_requested();
+     if(selftest){printf("Slippi network self-test running...\n");
+        int r=slippi_selftest_run();flush_log();
+        printf("Slippi self-test %s (sdmc:/3ds/melee/game.log)\n",r==0?"PASSED":"FAILED");
+        if(selftest==2){mp_native_log("Game application exit (self-test)\n");mp_log_close();gfxExit();return 0;}}}
+    {extern void slippi_boot_menu(void);slippi_boot_menu();}
     if(!mp_renderer_init()){mp_native_log("GPU initialization failed\n");mp_log_close();gfxExit();return 1;}
     mp_native_bottom_init();
     mp_native_cpu_init(is_new);
@@ -413,8 +435,8 @@ int main(void)
     if(!setjmp(failure_return)){if(!gx_async)mp_renderer_begin();mp_game_boot();if(!gx_async)mp_renderer_end();}
     else if(exit_requested)goto cleanup;
     else{
-        /* The error loop below does not poll Sound Test: allow sleep again. */
-        extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();
+        /* The error loop below does not poll the lid: allow sleep again. */
+        extern void mp_native_sound_test_exit(void),mp_native_lid_exit(void);mp_native_sound_test_exit();mp_native_lid_exit();
         mp_native_log("Original engine paused at reported platform error\n");
     }
 #else
@@ -454,7 +476,7 @@ cleanup:
 #endif
     {extern void mp_native_shot_exit(void);mp_native_shot_exit();} /* a picture still being saved */
     mp_native_cpu_exit();
-    {extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();}
+    {extern void mp_native_sound_test_exit(void),mp_native_lid_exit(void);mp_native_sound_test_exit();mp_native_lid_exit();}
     {extern void mp_native_audio_exit(void);mp_native_audio_exit();}
     {extern void mp_native_files_exit(void);mp_native_files_exit();}
     mp_native_log("Game application exit\n");mp_log_close();

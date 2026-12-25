@@ -215,6 +215,8 @@ static void footer(unsigned fps,unsigned show_fps,unsigned expanded,unsigned rat
         center(285,9,shoot==1?"SHOOT":"SAVING",13,c);}
 }
 unsigned mp_bottom_hit(unsigned x,unsigned y){if(x>=320||y<215||y>=240)return 0;return x<80?MP_BOTTOM_FPS:x<160?MP_BOTTOM_RATE:x<240?MP_BOTTOM_VIEW:MP_BOTTOM_GUIDE;}
+/* Slippi Direct matches: the players' display names (bottom_draw.c's online part). */
+static const char* card_labels[4];
 static void card(int x,int y,int w,int h,const MPBottomPlayer* p,unsigned slot,int battle,int stock,int stamina){
     uint16_t color=colors[p->color%4];int out=battle&&stock&&!p->stocks;
     rect(x,y,w,h,RGB(25,36,51));rect(x,y,3,h,p->kind==3?RGB(66,78,90):color);
@@ -222,7 +224,8 @@ static void card(int x,int y,int w,int h,const MPBottomPlayer* p,unsigned slot,i
     if(p->kind==3){char id[12];snprintf(id,sizeof(id),"P%u",slot+1);text(x+11,y+6,id,14,muted);center(x+w/2,y+33,"CLOSED",17,muted);return;}
     int pw=w>200?56:44,ph=w>200?78:62;
     portrait(x+5,y+h-ph,pw,ph,p,out);
-    int tx=x+pw+11;char b[32];snprintf(b,sizeof(b),p->kind==1?"P%u / CPU":"PLAYER %u",slot+1);
+    int tx=x+pw+11;char b[48];snprintf(b,sizeof(b),p->kind==1?"P%u / CPU":"PLAYER %u",slot+1);
+    if(card_labels[slot])snprintf(b,sizeof(b),"P%u  %s",slot+1,card_labels[slot]);
     text(tx,y+4,b,11,out?muted:color);
     const char* name=p->character<26?names[p->character]:"RANDOM";
     if(w>200){fit(tx,y+17,name,17,125,out?muted:ink);
@@ -439,17 +442,258 @@ void mp_bottom_notice(uint16_t* pixels,const char* title,const char* lead,const 
     fit(17,96,line1,14,286,ink);fit(17,122,line2,12,286,muted);fit(17,140,line3,12,286,muted);
     rect(0,190,320,50,RGB(10,18,29));rect(0,190,320,1,RGB(80,98,111));fit(17,207,hint,14,286,gold);
 }
+/* ---- Touch keyboards: the Slippi connect code, the game's name entry ----
+ * A key is a rectangle {x, y, w, h} (slippi_ui.c steers the Slippi one's
+ * cursor over the same table) with a label: ASCII text, or with no text a
+ * glyph of the game's font atlas. The key under the cursor is gold. */
+/* A glyph of the game's font atlas (the same 32x32 I4 cells mp_bottom_font_init
+ * decodes), h pixels high, centred on cx. The atlas comes from the page's caller. */
+static const unsigned char* atlas_font;
+static void atlas_glyph(int cx,int y,unsigned g,int h,uint16_t color){
+    const unsigned char* font=atlas_font;
+    if(g==MP_NAME_GLYPH_SPACE){int w=h*3/4,top=y+h/2;   /* an open box: the space bar */
+        rect(cx-w/2,y+h*3/4,w,2,color);rect(cx-w/2,top,2,h/4,color);rect(cx-w/2+w-2,top,2,h/4,color);return;}
+    if(!font||g>=287)return;
+    const unsigned char* src=font+512*g;
+    unsigned left=31,right=0;
+    for(unsigned sy=0;sy<32;++sy)for(unsigned sx=0;sx<32;++sx){unsigned at=((sy/8)*4+sx/8)*64+(sy%8)*8+sx%8;
+        if(((src[at/2]>>(at&1?0:4))&15)>2){if(sx<left)left=sx;if(sx>right)right=sx;}}
+    if(left>right)return;
+    int w=(int)((right-left+1)*h+31)/32,x=cx-w/2;
+    for(int yy=0;yy<h;++yy){unsigned sy=yy*32/h;
+        for(int xx=0;xx<w;++xx){unsigned sx=left+xx*32/h;if(sx>31)continue;
+            unsigned at=((sy/8)*4+sx/8)*64+(sy%8)*8+sx%8,a=(src[at/2]>>(at&1?0:4))&15;
+            if(a)pixel(x+xx,y+yy,color,(a*32+7)/15);}}
+}
+static void key_cap(const short* r,const char* label,unsigned glyph,int size,int active,uint16_t background,uint16_t color){
+    rect(r[0],r[1],r[2],r[3],active?gold:background);
+    if(active)color=dark;
+    if(label){while(size>8&&width(label,size)>r[2]-6)--size;center(r[0]+r[2]/2,r[1]+(r[3]-size)/2,label,size,color);}
+    else atlas_glyph(r[0]+r[2]/2,r[1]+(r[3]-size)/2,glyph,size,color);
+}
+/* The key under a touch, or -1; slop widens every key by that many pixels a side. */
+static int key_hit(const short (*keys)[4],int count,unsigned x,unsigned y,int slop){
+    for(int i=0;i<count;++i)if(inside(x,y,keys[i][0]-slop,keys[i][1]-slop,keys[i][2]+2*slop,keys[i][3]+2*slop))return i;
+    return -1;
+}
+/* ---- Slippi Direct (port/3ds/slippi/slippi_ui.c) ----
+ * The online CSS companion: who you are, who you play, Slippi's three status
+ * lines and the actions; and the connect-code keyboard. Same idiom as the
+ * pages above: header, cards with an accent bar, pills, ink/muted/gold. */
+#include "slippi/slippi_ui.h"
+static const uint16_t slippi_wait=RGB(60,188,255),slippi_done=RGB(51,255,47),slippi_red=RGB(255,86,86);
+/* Key rectangles: 10-column grid (rows 0-3) and the action row. */
+const short slippi_ui_key_rects[SLIPPI_KEYS][4]={
+#define K(c,r) {(short)(5+(c)*31),(short)(76+(r)*27),29,24}
+    K(0,0),K(1,0),K(2,0),K(3,0),K(4,0),K(5,0),K(6,0),K(7,0),K(8,0),K(9,0),
+    K(0,1),K(1,1),K(2,1),K(3,1),K(4,1),K(5,1),K(6,1),K(7,1),K(8,1),K(9,1),
+    K(0,2),K(1,2),K(2,2),K(3,2),K(4,2),K(5,2),K(6,2),K(7,2),K(8,2),K(9,2),
+    K(0,3),K(1,3),K(2,3),K(3,3),K(4,3),K(5,3),K(6,3),
+#undef K
+    {222,157,91,24},{5,185,74,25},{83,185,74,25},{161,185,74,25},{239,185,74,25}};
+enum{SHEIK_X=242,SHEIK_Y=137,SHEIK_W=70,SHEIK_H=18};
+enum{SL_ACTION_X=8,SL_ACTION_Y=187,SL_ACTION_W=190,SL_ACTION_H=23,SL_SIDE_X=204,SL_SIDE_W=108,
+     SL_CHAT_X=126,SL_CHAT_W=72,SL_CONNECTED_W=112,CHAT_ROW0=35,CHAT_STEP=21,CHAT_H=19,CHAT_W=148};
+static int slippi_online_css_drawn; /* the last online page drawn was the CSS one (not the SSS) */
+static int slippi_online_page(const MPBottomState* s){
+    const SlippiUiView* v=slippi_ui_view();
+    return s->scene==8&&s->mode==8&&(v->page==SLIPPI_PAGE_CSS||v->page==SLIPPI_PAGE_CODE||v->page==SLIPPI_PAGE_CHAT||
+                                     v->page==SLIPPI_PAGE_SETTINGS);
+}
+static void status_line(int y,int done,const char* s,int spinner){
+    text(17,y,done?"-":spinner?"x":"+",12,done?slippi_done:slippi_wait);fit(33,y,s,12,270,ink);
+}
+/* The primary action for the current state, as Slippi's status line 2 / hints. */
+static const char* slippi_action(const SlippiUiView* v,int* enabled){
+    *enabled=1;
+    switch(v->phase){
+    case SLIPPI_PHASE_IDLE:*enabled=v->ready;return "ENTER CODE";
+    case SLIPPI_PHASE_SEARCH:return "CANCEL";
+    case SLIPPI_PHASE_ERROR:return "CLEAR ERROR";
+    default:if(v->locked){*enabled=0;return "LOCKED IN";}
+        return v->need_stage&&!v->chose_stage?"SELECT STAGE":"LOCK IN";
+    }
+}
+static void slippi_css_page(void){
+    const SlippiUiView* v=slippi_ui_view();char b[64];
+    static const char* sides[]={"OFFLINE","SEARCHING","CONNECTED","ERROR"};
+    header("DIRECT MODE",sides[v->phase&3]);
+    /* You */
+    rect(8,37,304,46,card_color);rect(8,37,3,46,gold);rect(11,37,301,1,RGB(70,85,103));
+    text(19,42,"USER",11,muted);fit(19,56,v->user_name[0]?v->user_name:"NO SLIPPI ACCOUNT",17,180,v->user_name[0]?ink:muted);
+    right(304,42,"CONNECT CODE",11,muted);right(304,58,v->user_code[0]?v->user_code:"-",15,gold);
+    /* Opponent */
+    int connected=v->phase==SLIPPI_PHASE_CONNECTED;
+    rect(8,88,304,46,card_color);rect(8,88,3,46,connected?colors[1]:line_color);rect(11,88,301,1,RGB(70,85,103));
+    text(19,93,connected?"PLAYING":"OPPONENT",11,muted);
+    if(connected){fit(19,107,v->opponent_name[0]?v->opponent_name:v->opponent_code,17,180,ink);
+        right(304,93,v->opponent_code,11,gold);snprintf(b,sizeof(b),"PING %d MS",v->ping_ms);right(304,111,b,12,muted);}
+    else if(v->phase==SLIPPI_PHASE_SEARCH){fit(19,107,v->target,17,180,ink);right(304,111,"WAITING",12,muted);}
+    else fit(19,107,"ENTER THEIR CONNECT CODE",14,280,muted);
+    /* Status lines (LoadCSSText.asm) or the error */
+    if(v->phase==SLIPPI_PHASE_ERROR){
+        text(17,140,"ERROR",12,slippi_red);
+        /* Word-wrap the server's message over three lines. */
+        const char* e=v->error[0]?v->error:"UNKNOWN ERROR";int y=155;
+        while(*e&&y<=185){char line[48];int n=0,last=-1;
+            while(e[n]&&n<46){if(e[n]==' ')last=n;line[n]=e[n];n++;line[n]=0;if(width(line,11)>286)break;}
+            if(e[n]&&last>0)n=last;line[n]=0;fit(17,y,line,11,286,ink);e+=n;while(*e==' ')e++;y+=15;}
+    }else{
+        status_line(140,v->ready,v->ready?"CHARACTER SELECTED":"SELECT YOUR CHARACTER",v->spinner);
+        if(v->ready&&(v->ckind==18||v->ckind==19)&&!v->locked){
+            /* InitSheikSelector: tap to switch the Zelda icon. */
+            pill(SHEIK_X,SHEIK_Y,SHEIK_W,SHEIK_H,v->play_zelda?"ZELDA":"SHEIK",12,1);
+            right(SHEIK_X-6,SHEIK_Y+4,"TAP:",10,muted);
+        }
+        if(v->locked)status_line(155,1,"LOCKED IN",0);
+        else{const char* what=v->phase==SLIPPI_PHASE_IDLE?"PRESS START TO ENTER CODE":
+                v->need_stage&&!v->chose_stage?"PRESS START TO SELECT STAGE":"PRESS START TO LOCK IN";
+            status_line(155,0,what,v->spinner);}
+        if(v->phase==SLIPPI_PHASE_SEARCH){snprintf(b,sizeof(b),v->net_status==2?"CONNECTING TO %s":"SEARCHING FOR %s",v->target);status_line(170,0,b,v->spinner);}
+        else if(connected)status_line(170,0,"WAITING ON OPPONENT",v->spinner);
+    }
+    /* Actions */
+    int enabled;const char* action=slippi_action(v,&enabled);
+    int aw=(connected&&v->chat_enabled)||v->phase==SLIPPI_PHASE_IDLE?SL_CONNECTED_W:SL_ACTION_W;
+    if(enabled)pill(SL_ACTION_X,SL_ACTION_Y,aw,SL_ACTION_H,action,13,1);
+    else{rect(SL_ACTION_X,SL_ACTION_Y,aw,SL_ACTION_H,card_color);center(SL_ACTION_X+aw/2,SL_ACTION_Y+5,action,13,muted);}
+    if(connected&&v->chat_enabled)pill(SL_CHAT_X,SL_ACTION_Y,SL_CHAT_W,SL_ACTION_H,"CHAT",13,0);
+    if(v->phase==SLIPPI_PHASE_IDLE)pill(SL_CHAT_X,SL_ACTION_Y,SL_CHAT_W,SL_ACTION_H,"SETTINGS",12,0);
+    if(connected){
+        rect(SL_SIDE_X,SL_ACTION_Y,SL_SIDE_W,SL_ACTION_H,v->hold_z?RGB(90,30,34):dark);
+        if(v->hold_z)rect(SL_SIDE_X,SL_ACTION_Y+SL_ACTION_H-3,SL_SIDE_W*v->hold_z/0x30,3,slippi_red);
+        center(SL_SIDE_X+SL_SIDE_W/2,SL_ACTION_Y+5,"DISCONNECT",13,ink);
+    }else{
+        const char* hint=v->phase==SLIPPI_PHASE_SEARCH?"Z: CANCEL":v->phase==SLIPPI_PHASE_ERROR?"Z: CLEAR":"START";
+        center(SL_SIDE_X+SL_SIDE_W/2,SL_ACTION_Y+6,hint,11,muted);
+    }
+}
+enum{SET_Y0=38,SET_H=44,SET_STEP=52};
+static void slippi_settings_page(void){
+    const SlippiUiView* v=slippi_ui_view();char b[16];
+    header("ONLINE SETTINGS","BACK");
+    int y=SET_Y0;
+    rect(8,y,304,SET_H,card_color);rect(8,y,3,SET_H,gold);
+    text(19,y+6,"DELAY FRAMES",14,ink);fit(19,y+25,"KEEP AT 2 UNLESS PING IS 120+ MS",10,186,muted);
+    pill(214,y+9,26,26,"-",17,0);snprintf(b,sizeof(b),"%d",v->delay);center(258,y+12,b,20,gold);pill(276,y+9,26,26,"+",17,0);
+    y+=SET_STEP;
+    rect(8,y,304,SET_H,card_color);rect(8,y,3,SET_H,v->chat_enabled?gold:line_color);
+    text(19,y+6,"QUICK CHAT",14,ink);fit(19,y+25,"D-PAD MESSAGES ON THE CSS",10,186,muted);
+    pill(240,y+9,62,26,v->chat_enabled?"ON":"OFF",14,v->chat_enabled);
+    y+=SET_STEP;
+    rect(8,y,304,SET_H,card_color);rect(8,y,3,SET_H,line_color);
+    text(19,y+6,"RECENT CODES",14,ink);snprintf(b,sizeof(b),"%d SAVED",v->history_count);fit(19,y+25,b,10,190,muted);
+    pill(240,y+9,62,26,"CLEAR",13,0);
+}
+static void chat_rect(int i,int* x,int* y){*x=8+(i/8)*156;*y=CHAT_ROW0+(i%8)*CHAT_STEP;}
+static void slippi_chat_page(void){
+    const SlippiUiView* v=slippi_ui_view();
+    header("QUICK CHAT","BACK");
+    for(int i=0;i<16;++i){int x,y;chat_rect(i,&x,&y);char label[48];
+        rect(x,y,CHAT_W,CHAT_H,card_color);rect(x,y,3,CHAT_H,v->chat_page==i/4?gold:line_color);
+        snprintf(label,sizeof(label),"%s",slippi_ui_chat_message(i));
+        for(char* c=label;*c;++c)if(*c>='a'&&*c<='z')*c-=32;
+        fit(x+9,y+4,label,12,CHAT_W-14,ink);
+    }
+}
+enum{SSS_FROZEN_X=8,SSS_FROZEN_Y=118,SSS_FROZEN_W=304,SSS_FROZEN_H=40};
+static void slippi_sss_page(void){
+    const SlippiUiView* v=slippi_ui_view();
+    header("SELECT A STAGE","DIRECT");
+    rect(8,37,304,72,card_color);rect(8,37,3,72,gold);rect(11,37,301,1,RGB(70,85,103));
+    fit(19,44,"YOUR PICK",22,280,ink);
+    fit(19,72,"YOU LOST THE LAST GAME, SO YOU CHOOSE",12,280,muted);
+    fit(19,88,"THE NEXT STAGE. IT LOCKS YOU IN.",12,280,muted);
+    rect(SSS_FROZEN_X,SSS_FROZEN_Y,SSS_FROZEN_W,SSS_FROZEN_H,card_color);rect(SSS_FROZEN_X,SSS_FROZEN_Y,3,SSS_FROZEN_H,v->frozen_stadium?gold:line_color);
+    text(19,SSS_FROZEN_Y+6,"FROZEN POKEMON STADIUM",13,ink);text(19,SSS_FROZEN_Y+23,"NO TRANSFORMATIONS   Z OR TAP",11,muted);
+    pill(250,SSS_FROZEN_Y+8,54,SSS_FROZEN_H-16,v->frozen_stadium?"ON":"OFF",13,v->frozen_stadium);
+    text(17,170,"CIRCLE PAD: CHOOSE   A: PICK",13,gold);
+    text(17,190,"B: BACK TO FIGHTERS (NO STAGE)",12,muted);
+}
+static void slippi_code_page(void){
+    const SlippiUiView* v=slippi_ui_view();
+    header("CONNECT CODE","DIRECT");
+    rect(8,35,304,36,card_color);rect(8,35,3,36,gold);rect(11,35,301,1,RGB(70,85,103));
+    int x=19;text(x,42,v->typed,22,ink);x+=width(v->typed,22);
+    size_t n=strlen(v->typed);
+    if(v->suggestion[0]&&strlen(v->suggestion)>n)text(x,42,v->suggestion+n,22,muted);
+    if(n<SLIPPI_CODE_MAX)rect(x+1,64,12,2,v->spinner?gold:card_color);
+    right(306,40,v->suggestion[0]?"X: USE":"",10,gold);right(306,54,"L/R: RECENT",10,muted);
+    for(int i=0;i<SLIPPI_KEYS;++i){
+        char label[8];const char* s=label;char c=slippi_ui_keys[i];
+        switch(c){case '\b':s="ERASE";break;case '\x1b':s="CANCEL";break;case '<':s="L OLDER";break;case '>':s="R NEWER";break;case '\r':s="OK";break;
+            default:label[0]=c;label[1]=0;}
+        int small=c=='\r'||c=='\b'||c=='\x1b'||c=='<'||c=='>',cancel=c=='\x1b';
+        key_cap(slippi_ui_key_rects[i],s,0,small?12:15,i==v->key,cancel?dark:card_color,cancel?muted:ink);
+    }
+}
+/* A touch on an online page (not the footer); 1 if used. */
+unsigned mp_bottom_online_touch(unsigned x,unsigned y){
+    const SlippiUiView* v=slippi_ui_view();
+    if(y>=214)return 0;
+    /* The stage select, whatever v->page says: none of the CSS's buttons are shown. */
+    if(!slippi_online_css_drawn){
+        if(inside(x,y,SSS_FROZEN_X,SSS_FROZEN_Y,SSS_FROZEN_W,SSS_FROZEN_H))slippi_ui_alt(1);
+        return 1;
+    }
+    if(v->page==SLIPPI_PAGE_CODE){
+        int key=key_hit(slippi_ui_key_rects,SLIPPI_KEYS,x,y,0);
+        if(key>=0){slippi_ui_type(key);return 1;}
+        if(inside(x,y,8,35,304,36))slippi_ui_use_suggestion();
+        return 1;
+    }
+    if(v->page==SLIPPI_PAGE_SETTINGS){
+        if(inside(x,y,214,SET_Y0+9,26,26))slippi_ui_set_delay(-1);
+        else if(inside(x,y,276,SET_Y0+9,26,26))slippi_ui_set_delay(1);
+        else if(inside(x,y,8,SET_Y0+SET_STEP,304,SET_H))slippi_ui_toggle_chat();
+        else if(inside(x,y,240,SET_Y0+2*SET_STEP+9,62,26))slippi_ui_clear_history();
+        else if(!inside(x,y,8,SET_Y0,304,3*SET_STEP))slippi_ui_close_settings();
+        return 1;
+    }
+    if(v->phase==SLIPPI_PHASE_IDLE&&inside(x,y,SL_CHAT_X,SL_ACTION_Y,SL_CHAT_W,SL_ACTION_H)){slippi_ui_open_settings();return 1;}
+    if(v->page==SLIPPI_PAGE_CSS&&v->ready&&(v->ckind==18||v->ckind==19)&&!v->locked&&inside(x,y,SHEIK_X,SHEIK_Y,SHEIK_W,SHEIK_H)){slippi_ui_toggle_zelda();return 1;}
+    if(v->page==SLIPPI_PAGE_CHAT){
+        for(int i=0;i<16;++i){int cx,cy;chat_rect(i,&cx,&cy);if(inside(x,y,cx,cy,CHAT_W,CHAT_H)){slippi_ui_send_chat(i);return 1;}}
+        slippi_ui_close_chat();return 1;
+    }
+    if(v->phase==SLIPPI_PHASE_CONNECTED&&v->chat_enabled&&inside(x,y,SL_CHAT_X,SL_ACTION_Y,SL_CHAT_W,SL_ACTION_H)){slippi_ui_open_chat();return 1;}
+    if(inside(x,y,SL_ACTION_X,SL_ACTION_Y,(v->phase==SLIPPI_PHASE_CONNECTED&&v->chat_enabled)||v->phase==SLIPPI_PHASE_IDLE?SL_CONNECTED_W:SL_ACTION_W,SL_ACTION_H)){
+        if(v->phase==SLIPPI_PHASE_SEARCH||v->phase==SLIPPI_PHASE_ERROR)slippi_ui_cancel();
+        else slippi_ui_press_start();
+        return 1;
+    }
+    if(v->phase==SLIPPI_PHASE_CONNECTED&&inside(x,y,SL_SIDE_X,SL_ACTION_Y,SL_SIDE_W,SL_ACTION_H)){slippi_ui_cancel();return 1;}
+    return 1;
+}
+unsigned mp_bottom_online_active(const MPBottomState* s){return slippi_online_page(s)||(s->scene==9&&s->mode==8);}
 void mp_bottom_draw(uint16_t* pixels,const MPBottomState* s,unsigned fps,unsigned show_fps,unsigned expanded,unsigned rate,unsigned guide){
     canvas=pixels;background();
     int battle=s->scene==2||s->scene==3||s->scene==4||s->scene==44;
+    static char online_labels[2][48];
+    for(int i=0;i<4;++i)card_labels[i]=NULL;
+    if((battle||s->scene==5)&&s->mode==8){
+        const SlippiUiView* v=slippi_ui_view();int me=slippi_ui_local_port();
+        if(me>=0){
+            snprintf(online_labels[me],sizeof(online_labels[0]),"%s",v->user_name[0]?v->user_name:v->user_code);
+            snprintf(online_labels[!me],sizeof(online_labels[0]),"%s  %d MS",v->opponent_name[0]?v->opponent_name:v->opponent_code,v->ping_ms);
+            for(int k=0;k<2;++k)for(char* c=online_labels[k];*c;++c)if(*c>='a'&&*c<='z')*c-=32;
+            card_labels[0]=online_labels[0];card_labels[1]=online_labels[1];
+        }
+    }
     if(guide)guide_page();
     else if(battle||s->scene==5){
         char timer[24];if(s->timer)snprintf(timer,sizeof(timer),"%u:%02u",s->seconds/60,s->seconds%60);else snprintf(timer,sizeof(timer),"%s",s->scene==4?"FREE PLAY":s->teams?"TEAMS":"FREE FOR ALL");
-        header(s->scene==5?"MATCH COMPLETE":s->scene==4?"TRAINING":s->scene==3?"SUDDEN DEATH":"MELEE",s->scene==5?"RESULTS":timer);
+        header(s->scene==5?"MATCH COMPLETE":s->scene==4?"TRAINING":s->scene==3?"SUDDEN DEATH":s->mode==8?"DIRECT":"MELEE",s->scene==5?"RESULTS":timer);
         unsigned count=0;for(unsigned i=0;i<4;++i)if(s->players[i].kind!=3)++count;
         if(count<=2){unsigned row=0;for(unsigned i=0;i<4;++i)if(s->players[i].kind!=3)card(8,38+(row++)*86,304,80,&s->players[i],i,s->scene==4?2:1,s->stock_mode,s->stamina);
             if(!count)center(160,100,"GET READY",28,gold);
         }else for(unsigned i=0;i<4;++i)card(8+(i%2)*156,38+(i/2)*86,148,80,&s->players[i],i,1,s->stock_mode,s->stamina);
+    }else if(s->scene==9&&s->mode==8){slippi_online_css_drawn=0;slippi_sss_page();
+    }else if(slippi_online_page(s)){
+        slippi_online_css_drawn=1;
+        if(slippi_ui_view()->page==SLIPPI_PAGE_CODE)slippi_code_page();
+        else if(slippi_ui_view()->page==SLIPPI_PAGE_CHAT)slippi_chat_page();
+        else if(slippi_ui_view()->page==SLIPPI_PAGE_SETTINGS)slippi_settings_page();else slippi_css_page();
     }else if(s->scene==8){
         header("SELECT YOUR FIGHTER",mode_title(s->mode));
         for(unsigned i=0;i<4;++i)card(8+(i%2)*156,38+(i/2)*76,148,70,&s->players[i],i,0,0,0);
@@ -470,5 +714,74 @@ void mp_bottom_draw(uint16_t* pixels,const MPBottomState* s,unsigned fps,unsigne
         fit(19,139,s->profile?"UNLOCK FIGHTERS AND STAGES AS YOU PLAY":"EVERY FIGHTER AND STAGE IS UNLOCKED",12,282,ink);
         fit(19,161,"YOUR PROGRESS SAVES TO THE SD CARD",11,282,muted);
     }else menu_page(s);
+    /* A refused HOME press (slippi_ui.c): drawn last, over any page. */
+    if(slippi_ui_view()->home_note){rect(0,188,320,24,RGB(10,18,29));center(160,195,"HOME IS UNAVAILABLE DURING ONLINE PLAY",10,gold);}
     footer(fps,show_fps,expanded,rate,guide);
+}
+/* ---- The game's name entry (port/engine/name_entry.c) ----
+ * Whenever the name entry is up: the name so far, the current mode's 50 keys
+ * laid out as on the top screen, and its function keys; the variant picker
+ * over them while it is open. A touch becomes the game's own input. */
+enum{NAME_KEY_X=5,NAME_KEY_Y=73,NAME_KEY_W=29,NAME_KEY_H=21,NAME_KEY_DX=31,NAME_KEY_DY=23,NAME_FN_Y=189,NAME_FN_H=22,
+     NAME_FN_KEYS=7,NAME_ALL_KEYS=MP_NAME_KEYS+NAME_FN_KEYS,NAME_PICK_W=44,NAME_PICK_H=40,NAME_PICK_DX=48,NAME_PICK_Y=106,NAME_PICK_DY=46};
+/* The function keys: key, x, width, label (none: the mode's glyph). */
+static const struct{short key,x,w;const char* label;}name_fn_keys[NAME_FN_KEYS]={
+    {MP_NAME_KEY_HIRAGANA,5,28,NULL},{MP_NAME_KEY_KATAKANA,35,28,NULL},{MP_NAME_KEY_ENGLISH,65,36,"ABC"},
+    {MP_NAME_KEY_ERASE,105,50,"ERASE"},{MP_NAME_KEY_RANDOM,159,56,"RANDOM"},{MP_NAME_KEY_BACK,219,42,"BACK"},
+    {MP_NAME_KEY_OK,265,50,"CONFIRM"}};
+/* Every key's rectangle: the letters (key / 5 counts columns from the right,
+ * key % 5 is the row), then the function keys in name_fn_keys' order. */
+static const short (*name_keys(void))[4]{
+    static short keys[NAME_ALL_KEYS][4];
+    if(!keys[0][2]){
+        for(int key=0;key<MP_NAME_KEYS;++key){keys[key][0]=(short)(NAME_KEY_X+(9-key/5)*NAME_KEY_DX);
+            keys[key][1]=(short)(NAME_KEY_Y+(key%5)*NAME_KEY_DY);keys[key][2]=NAME_KEY_W;keys[key][3]=NAME_KEY_H;}
+        for(int i=0;i<NAME_FN_KEYS;++i){short* k=keys[MP_NAME_KEYS+i];
+            k[0]=name_fn_keys[i].x;k[1]=NAME_FN_Y;k[2]=name_fn_keys[i].w;k[3]=NAME_FN_H;}
+    }
+    return (const short (*)[4])keys;
+}
+/* The variant picker's choices: two rows (i % 2), a column per variant. */
+static void name_pick_keys(const MPNameEntryState* n,short keys[MP_NAME_VARIANTS][4]){
+    int columns=(int)n->variants/2;
+    for(int i=0;i<(int)n->variants&&i<MP_NAME_VARIANTS;++i){
+        keys[i][0]=(short)(160-(columns*NAME_PICK_DX-4)/2+(i/2)*NAME_PICK_DX);keys[i][1]=(short)(NAME_PICK_Y+(i%2)*NAME_PICK_DY);
+        keys[i][2]=NAME_PICK_W;keys[i][3]=NAME_PICK_H;}
+}
+void mp_bottom_name_entry(uint16_t* pixels,const MPNameEntryState* n,const unsigned char* font,
+                          unsigned fps,unsigned show_fps,unsigned expanded,unsigned rate){
+    static const char*const modes[3]={"HIRAGANA","KATAKANA","ENGLISH"};
+    canvas=pixels;atlas_font=font;background();
+    header("NAME ENTRY",modes[n->mode<3?n->mode:2]);
+    /* The name: four characters, the next one underlined. */
+    rect(8,35,304,34,card_color);rect(8,35,3,34,gold);rect(11,35,301,1,RGB(70,85,103));
+    for(unsigned i=0;i<4;++i){int x=19+(int)i*34;
+        rect(x,62,28,2,i==n->cursor?gold:line_color);
+        if(n->name[i]!=MP_NAME_GLYPH_NONE)atlas_glyph(x+14,38,n->name[i],22,ink);}
+    right(306,40,"L/R: MODE",10,muted);right(306,54,"B: ERASE",10,muted);
+    const short (*keys)[4]=name_keys();
+    for(unsigned key=0;key<MP_NAME_KEYS;++key)key_cap(keys[key],NULL,n->keys[key],15,key==n->hovered,card_color,ink);
+    for(unsigned i=0;i<NAME_FN_KEYS;++i){const short* r=keys[MP_NAME_KEYS+i];int key=name_fn_keys[i].key,active=(unsigned)key==n->hovered;
+        /* The mode keys: the current mode underlined, the others muted. */
+        int mode=key>=MP_NAME_KEY_HIRAGANA&&key<=MP_NAME_KEY_ENGLISH?key-MP_NAME_KEY_HIRAGANA:-1,current=mode>=0&&(unsigned)mode==n->mode;
+        unsigned glyph=key==MP_NAME_KEY_HIRAGANA?n->mode_glyph[0]:key==MP_NAME_KEY_KATAKANA?n->mode_glyph[1]:MP_NAME_GLYPH_NONE;
+        key_cap(r,name_fn_keys[i].label,glyph,name_fn_keys[i].label?12:15,active,card_color,mode>=0&&!current?muted:ink);
+        if(current&&!active)rect(r[0],r[1]+r[3]-3,r[2],3,gold);
+    }
+    if(n->variants){
+        short picks[MP_NAME_VARIANTS][4];name_pick_keys(n,picks);
+        rect(0,71,320,143,RGB(6,10,17));rect(8,78,304,130,dark);rect(8,78,304,2,gold);
+        text(20,86,"CHOOSE A CHARACTER",12,ink);right(300,87,"B: CLOSE",10,muted);
+        for(unsigned i=0;i<n->variants&&i<MP_NAME_VARIANTS;++i)key_cap(picks[i],NULL,n->variant_glyph[i],28,i==n->variant,card_color,ink);
+    }
+    footer(fps,show_fps,expanded,rate,0);
+}
+int mp_bottom_name_entry_touch(const MPNameEntryState* n,unsigned x,unsigned y){
+    if(n->variants){
+        short picks[MP_NAME_VARIANTS][4];name_pick_keys(n,picks);
+        int pick=key_hit((const short (*)[4])picks,n->variants<MP_NAME_VARIANTS?(int)n->variants:MP_NAME_VARIANTS,x,y,0);
+        return pick>=0?MP_NAME_REQUEST_VARIANT+pick:MP_NAME_REQUEST_CLOSE;
+    }
+    int key=key_hit(name_keys(),NAME_ALL_KEYS,x,y,1);
+    return key<0?MP_NAME_REQUEST_NONE:key<MP_NAME_KEYS?key:name_fn_keys[key-MP_NAME_KEYS].key;
 }
