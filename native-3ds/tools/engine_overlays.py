@@ -980,7 +980,7 @@ static void mp_stadium_screen_record(void)
         changed=changed.replace('if (gp == NULL) {\n        *x = gp->pos.x;\n        *y = gp->pos.y;\n        *z = gp->pos.z;', 'if (gp == NULL) {\n        *x = pp->pos.x;\n        *y = pp->pos.y;\n        *z = pp->pos.z;')
     if source.name=='psdisp.c':
         # Leave out particles outside the picture (port/engine/particle_view.c)
-        # and, on Pokemon Stadium, some of the flames (stadium_fire.c). One
+        # and, on Pokemon Stadium, some flames and smoke (stadium_fire.c). One
         # that is left out must not become prev_kind: that is the state the
         # last drawn one set up, fog included. The size is put back.
         old='                if (!(pp->size < FLT_EPSILON)) {\n'
