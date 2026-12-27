@@ -23,10 +23,11 @@ static void HSD_CObjSetInterest(HSD_CObj* c, Vec3* v) { c->interest = *v; }
 static void HSD_CObjSetFov(HSD_CObj* c, float f) { c->fov = f; }
 static void HSD_CObjSetNear(HSD_CObj* c, float f) { c->near = f; }
 static void HSD_CObjSetFar(HSD_CObj* c, float f) { c->far = f; }
-static HSD_CObj camera;
+static HSD_CObj camera, copy_camera;
 static HSD_CObj camera_at(float n) { return (HSD_CObj) { { n, n + 1, n + 2 }, { n + 3, n + 4, n + 5 }, n + 6, n + 7, n + 8 }; }
 static float camera_is(void) { HSD_CObj c = camera_at(camera.eye.x); assert(!memcmp(&c, &camera, sizeof(c))); return camera.eye.x; }
-static float game_camera = 100, copied_from; /* where the game step put it; where the picture was taken from */
+static float margin = 1; float mp_display_stereo_margin(void) { return margin; }
+static float game_at = 100, copied_from; /* where the game step put it; where the picture was taken from */
 
 /* ---- stand-ins for GX ---- */
 static struct { int x, y, w, h; } src;
@@ -56,6 +57,23 @@ enum { PsType_Display = 1 };
 typedef struct Ground { struct { struct { s16 xE4; bool xF8_0; } display; struct { s16 xDC; } stadium; } u; } Ground;
 typedef struct HSD_GObj { void* user_data; } HSD_GObj, Ground_GObj;
 static Ground ground, stage; static HSD_GObj display_gobj = { &ground }, stage_gobj = { &stage };
+
+/* The game's camera: its own functions set the object, at every drawing. */
+typedef struct { Vec3 interest, position; float fov; } CameraTransformState;
+typedef enum { CAMERA_STANDARD, CAMERA_PAUSE, CAMERA_TRAINING_MENU, CAMERA_CLEAR, CAMERA_FIXED, CAMERA_FREE, CAMERA_BOSS_INTRO, CAMERA_DEBUG_FOLLOW, CAMERA_DEBUG_FREE } CameraType;
+static struct { CameraType mode; float nearz, farz; CameraTransformState transform, transform_copy; struct { float x, y; } translation; } game_camera;
+static struct { float follow_fov, free_fov; Vec3 follow_eye_pos, follow_int_pos, free_int_pos, free_eye_pos; } cm_80453004;
+static struct { int grkind; } stage_info; static HSD_CObj* cm_804D6464 = &copy_camera;
+enum { Gr_Kind_Castle = 100, Gr_Kind_Corneria, Gr_Kind_Zebes, Gr_Kind_Garden, Gr_Kind_KinokoRoute, Gr_Kind_Homerun };
+static float get_stage_floor_height(int kind) { (void)kind; return -1e6f; }
+#define grCastle_801D0FF0() 0
+#define grCorneria_801E2FCC() 0
+#define grZebes_801DCCC8() 0
+#define grGarden_80203624() 0
+#define grKinokoRoute_802087B0() 0
+#define grHomeRun_8021EF10() 0
+typedef float f32;
+#define GET_COBJ(g) ((void) (g), &camera)
 static HSD_GObj* Ground_GetMapGObj(int id) { assert(id == PsType_Display || id == 2); return id == 2 ? &stage_gobj : &display_gobj; }
 #define HSD_GObjGetUserData(g) ((g)->user_data)
 #define GET_GROUND(g) ((Ground*) HSD_GObjGetUserData(g))
@@ -68,12 +86,24 @@ static HSD_GObj whole_gobj = { &whole }, close_gobj = { &closeup };
 static void enter(int next) { ground.u.display.xE4 = next; ground.u.display.xF8_0 = false; mp_stadium_screen_change(); }
 /* The drawing of one frame: the text's callback, the main camera, the views. */
 static float drawn_from;
+/* A step moves the camera's state; the object still has the last drawing's. */
+static void set_state(float n, float shake) {
+    HSD_CObj c = camera_at(n);
+    game_camera.transform = (CameraTransformState) { c.interest, c.eye, c.fov };
+    game_camera.translation.x = shake; game_camera.translation.y = -shake;
+    game_camera.transform.position.x -= shake; game_camera.transform.interest.x -= shake;
+    game_camera.transform.position.y += shake; game_camera.transform.interest.y += shake;
+    game_camera.nearz = c.near; game_camera.farz = c.far;
+}
+static void step(void) { ++game_at; set_state(game_at, (int) game_at % 3); mp_stadium_screen_record(); }
 static void draw(void) {
-    camera = camera_at(game_camera);
-    mp_stadium_screen_frame(&camera, mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
+    HSD_CObj game;
+    mp_stadium_screen_frame(mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
+    Camera_8002A4AC(NULL); game = camera;
+    mp_stadium_screen_camera(&camera);
     drawn_from = camera_is();
     grStadium_801D2FD0(&whole_gobj, 0); grStadium_801D3084(&close_gobj, 0);
-    assert(camera_is() == game_camera); /* always as the game left it */
+    assert(!memcmp(&game, &camera, sizeof(game)) && camera_is() == game_at); /* always as the game left it */
 }
 /* One game step (it re-arms the current view), then one drawn frame. */
 static int frame_in(unsigned taken) {
@@ -81,7 +111,7 @@ static int frame_in(unsigned taken) {
     retraces += taken;
     if (ground.u.display.xE4 == 7) whole.flag = false;
     if (ground.u.display.xE4 == 8) closeup.flag = false;
-    ++game_camera; draw(); assert(drawn_from == game_camera);
+    step(); draw(); assert(drawn_from == game_at);
     return copies - before;
 }
 static int frame(void) { return frame_in(target); }
@@ -91,7 +121,7 @@ static int pictures(int n, unsigned taken) { int c = 0; while (n--) c += frame_i
 /* Drawn frames of a pause: no game step. Returns the pictures taken. */
 static int pause_frames(int n) {
     u32 before = copies;
-    while (n--) { retraces += target; ++game_camera; draw(); }
+    while (n--) { retraces += target; step(); draw(); }
     return copies - before;
 }
 
@@ -138,6 +168,16 @@ int main(void) {
     enter(1); whole.flag = closeup.flag = false;
     for (int i = 0; i < 10; ++i) { assert(!frame()); assert(!mp_stadium_screen_captured()); }
 
+    /* The text itself: twice at once, then one drawn frame in three. */
+    enter(1); for (int i = 0; i < 32; ++i) assert(mp_stadium_screen_text_due() == (i < 2 || (i - 1) % 3 == 0));
+    /* Not in a pause, unless its mode is new; afterwards as before. */
+    paused = 1; for (int i = 0; i < 9; ++i) assert(!mp_stadium_screen_text_due());
+    enter(1); for (int i = 0; i < 9; ++i) assert(mp_stadium_screen_text_due() == (i < 2));
+    paused = 0; for (int i = 1; i < 10; ++i) assert(mp_stadium_screen_text_due() == (i % 3 == 0));
+    /* A live view covers it, but only from its first picture on. */
+    enter(7); assert(mp_stadium_screen_text_due()); frame(); assert(!mp_stadium_screen_text_due());
+    enter(1); assert(mp_stadium_screen_text_due());
+
     /* Whole stage: its first drawn frame, then one in three. */
     enum { NORMAL = 3 }; assert(intervals[0] == NORMAL);
     enter(7); assert(!mp_stadium_screen_captured());
@@ -172,20 +212,43 @@ int main(void) {
      * were in their turn, then none. Every pause gets its own. */
     for (int view = 7; view <= 8; ++view) for (int turn = 0; turn < 2 * NORMAL; ++turn) {
         enter(view); pictures(1 + turn, 1);
-        float before = game_camera; game_camera += 1000; /* the pause camera jumps */
+        float before = game_at; game_at += 1000; /* the pause camera jumps */
         paused = 1; assert(pause_frames(1) == 1 && copied == (view == 7 ? whole_memory : close_memory));
         assert(copied_from == before && drawn_from == before); /* taken from where the game was seen last */
-        assert(!pause_frames(1) && drawn_from == game_camera); assert(!pause_frames(600) && drawn_from == game_camera);
+        assert(!pause_frames(1) && drawn_from == game_at); assert(!pause_frames(600) && drawn_from == game_at);
         /* Afterwards the usual rate: the pause was not a late frame. */
         paused = 0; assert(pictures(120, 1) == 120 / NORMAL && !load.level);
+    }
+    /* Steps that were never drawn count too: the picture is the last one's. */
+    for (int view = 7; view <= 8; ++view) for (int undrawn = 1; undrawn < 5; ++undrawn) {
+        enter(view); frame(); for (int i = 0; i < undrawn; ++i) step();
+        float last = game_at; paused = 1; step(); /* the pause begins between two drawn frames */
+        assert(pause_frames(1) == 1 && copied_from == last && drawn_from == last); assert(!pause_frames(9)); paused = 0; frame();
     }
     /* Also when the game step before it was not drawn, or changed the view. */
     enter(8); frame(); closeup.flag = false; paused = 1; assert(pause_frames(10) == 1); paused = 0; frame();
     enter(7); whole.flag = false; paused = 1; assert(pause_frames(10) == 1 && mp_stadium_screen_captured()); paused = 0; frame();
     /* Text takes none. */
-    enter(1); paused = 1; assert(!pause_frames(1) && drawn_from == game_camera); assert(!pause_frames(10) && !mp_stadium_screen_captured()); paused = 0;
+    enter(1); paused = 1; assert(!pause_frames(1) && drawn_from == game_at); assert(!pause_frames(10) && !mp_stadium_screen_captured()); paused = 0;
     /* A view that starts just before a pause, after an earlier pause. */
     frame(); enter(7); paused = 1; assert(pause_frames(5) == 1); paused = 0; frame();
+
+    /* 3D narrows the world by the margin; the rectangle follows, around the
+     * middle of the screen, within a pixel. */
+    for (int percent = 0; percent <= 4; ++percent) for (int x = 0; x <= 516; x += 2) {
+        margin = 1 + percent / 100.F; closeup.x1A = x; enter(1); enter(8); assert(frame() == 1);
+        float left = 320 + (x - 320) / margin, right = 320 + (x + 124 - 320) / margin;
+        assert(copied_x - left <= .51F && left - copied_x <= .51F && copied_x + copied_w - right <= .51F && right - copied_x - copied_w <= .51F);
+        assert(percent || (copied_x == x && copied_w == 124));
+    }
+    margin = 1; closeup.x1A = 200;
+
+    /* Every camera of a running match is recorded as it would be drawn. */
+    { static const CameraType running[] = { CAMERA_STANDARD, CAMERA_FIXED, CAMERA_FREE, CAMERA_TRAINING_MENU, CAMERA_CLEAR, CAMERA_BOSS_INTRO };
+      for (int i = 0; i < 6; ++i) { game_camera.mode = running[i]; set_state(7, 2); mp_stadium_screen_record(); Camera_8002A4AC(NULL);
+        assert(!memcmp(&camera.eye, &step_view.eye, sizeof(Vec3)) && !memcmp(&camera.interest, &step_view.interest, sizeof(Vec3)));
+        assert(camera.fov == step_view.fov && camera.near == step_view.near && camera.far == step_view.far); }
+      game_camera.mode = CAMERA_STANDARD; }
 
     /* Back to text, then the whole stage again: captured at once. */
     enter(1); assert(!mp_stadium_screen_captured() && !frame());

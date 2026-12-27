@@ -122,6 +122,11 @@ unsigned mp_display_camera_width(HSD_CObj* cobj){
     return cobj->viewport.xmax-cobj->viewport.xmin>=600 &&
            cobj->viewport.ymax-cobj->viewport.ymin>=400?400:320;
 }
+/* How much wider the world view is than the game's in the same 640 columns. */
+static float stereo_margin(unsigned width){
+    return mp_display_stereo?1.f+(mp_display_stereo*.012f+1.f)/width:1.f;
+}
+float mp_display_stereo_margin(void){return world_camera?stereo_margin(mp_display_camera_width(world_camera)):1.f;}
 float mp_display_camera_aspect(HSD_CObj* cobj){
     /* The union's first field is the orthographic bottom for other types. */
     if(cobj->projection_type!=PROJ_PERSPECTIVE)return cobj->projection_param.perspective.aspect;
@@ -134,6 +139,6 @@ float mp_display_camera_aspect(HSD_CObj* cobj){
      * Widen the world view by the shift (plus half a pixel) so both eyes
      * stay covered; 3% at the full slider. */
     if(mp_display_stereo&&world_camera&&(cobj==world_camera||background_camera(cobj)))
-        margin=1.f+(mp_display_stereo*.012f+1.f)/width;
+        margin=stereo_margin(width);
     return cobj->projection_param.perspective.aspect*(width==400?1.25f:1.f)*margin;
 }

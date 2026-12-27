@@ -15,6 +15,7 @@ extern int mp_be_memcmp_block(const void*,const void*,size_t);
 #define MP_BOUNDS_KEY_COMPARE mp_be_memcmp_block
 #include "geometry_bounds.h"
 #include "vertex_decode.h"
+#include "flat_quads.h"
 #include "primitive_expand.h"
 #include "layered_material.h"
 #include "shield_material.h"
@@ -71,6 +72,10 @@ static unsigned active_texture=0,active_coord,texgens,num_chans,num_stages;
 static unsigned left_capture;
 static u32 tev_configuration[16][30];
 static u32 material_serial=1;
+/* Of the material_serial steps, those that only changed a colour register. */
+static u32 color_serial;
+/* Vertex formats, arrays and texture-coordinate generation. */
+static u32 layout_serial;
 #define MATERIAL_STORE(dst,value) do{if((dst)!=(value)){(dst)=(value);++material_serial;}}while(0)
 static u32 texgen_configuration[8][5];
 static u32 channel_configuration[6][6],alpha_configuration[5];
@@ -568,7 +573,7 @@ u32 GXGetTexBufferSize(u16 w,u16 h,u32 fmt,u8 mip,u8 lod){unsigned bw=4,bh=4,byt
 u16 GXGetTexObjWidth(const GXTexObj*o){return o->dummy[1]>>16;}u16 GXGetTexObjHeight(const GXTexObj*o){return o->dummy[1];}GXTexFmt GXGetTexObjFmt(const GXTexObj*o){return o->dummy[2];}
 void GXGetViewportv(float*out){memcpy(out,viewport,sizeof(viewport));}
 void GXProject(float x,float y,float z,float m[3][4],float*p,float*v,float*sx,float*sy,float*sz){float ex=m[0][0]*x+m[0][1]*y+m[0][2]*z+m[0][3],ey=m[1][0]*x+m[1][1]*y+m[1][2]*z+m[1][3],ez=m[2][0]*x+m[2][1]*y+m[2][2]*z+m[2][3];float w=p[0]==GX_PERSPECTIVE?-ez:1;float px=p[1]*ex+p[2]*(p[0]==GX_PERSPECTIVE?ez:1),py=p[3]*ey+p[4]*(p[0]==GX_PERSPECTIVE?ez:1);*sx=v[0]+v[2]*(px/w+1)*.5f;*sy=v[1]+v[3]*(1-py/w)*.5f;*sz=v[5]+(p[5]*ez+p[6])/w*(v[5]-v[4]);}
-void GXSetTevColorS10(GXTevRegID id,GXColorS10 c){color_s10[id&3]=c;GXColor v={c.r,c.g,c.b,c.a};if(memcmp(&tev_color[id&3],&v,sizeof(v))){tev_color[id&3]=v;++material_serial;}}
+void GXSetTevColorS10(GXTevRegID id,GXColorS10 c){color_s10[id&3]=c;GXColor v={c.r,c.g,c.b,c.a};if(memcmp(&tev_color[id&3],&v,sizeof(v))){tev_color[id&3]=v;++material_serial;++color_serial;}}
 void GXSetTevSwapModeTable(GXTevSwapSel id,GXTevColorChan r,GXTevColorChan g,GXTevColorChan b,GXTevColorChan a){u32*t=swap_table[id&3];t[0]=r;t[1]=g;t[2]=b;t[3]=a;}
 void GXSetNumIndStages(u8 n){MATERIAL_STORE(ind_count,n);}void GXSetTevDirect(GXTevStageID s){memset(indirect[s&15],0,sizeof(indirect[0]));}
 void GXSetIndTexOrder(GXIndTexStageID id,GXTexCoordID coord,GXTexMapID map){ind_order[id&3][0]=coord;ind_order[id&3][1]=map;}
@@ -722,7 +727,9 @@ static int pending_open;static DrawState pending_draw;static unsigned list_depth
 static void submit_batch(int keep){
     if(batch_index_count){
         if(pending_open){pending_draw.indices=(u32)batch_indices;pending_draw.index_count=batch_index_count;pending_draw.geometry_id=0;
-            submit_state(batch,batch_count,&pending_draw);++mp_gx_merge_batches;}
+            submit_state(batch,batch_count,&pending_draw);++mp_gx_merge_batches;
+            /* A split batch goes on: leave the state comparable again. */
+            pending_draw.indices=pending_draw.index_count=0;}
         else{geometry_capture(batch,batch_count,batch_indices,batch_index_count);submit_geometry(batch,batch_count,batch_indices,batch_index_count,0,batch_points);}
     }
     batch_count=0;batch_index_count=0;if(!keep)pending_open=0;
@@ -1314,8 +1321,24 @@ static void material_restore(void){
 }
 unsigned material_color_hits;
 static void prepare_material(void);
+volatile unsigned mp_gx_repeat_disable; /* Development comparison. */
+unsigned mp_gx_repeated_primitives,mp_gx_flat_quads;
+/* A fading particle's colour is new almost every time, so for a single-colour
+ * material the evaluation itself is cheaper than looking it up, missing and
+ * storing it. This is the evaluation prepare_material makes on a miss. */
+static void prepare_color(void){
+    if(!flat_shading||shade_validate||mp_gx_repeat_disable){prepare_material();return;}
+    float zero[3]={0},ras[2][4]={{0}};
+#if defined(MP_CLAMPED_SHADE_TEST) || defined(MP_CLAMPED_SHADE)
+    clamped_plan.valid=0;
+#endif
+    overlay_select();
+    raster_color(ras[0],material[0],zero,zero,0);
+    if(raster_channels&2)raster_color(ras[1],material[1],zero,zero,1);
+    shade_material(flat_color,ras);
+}
 static void material_recolor(unsigned kind){
-    u32 measured=detail_begin(0);prepare_material();detail_end(0,measured);
+    u32 measured=detail_begin(0);prepare_color();detail_end(0,measured);
     material_save(kind,0,material_cache.tex_assigned,0);
 }
 /* Development check: evaluate every fast-path hit fully and compare. */
@@ -1340,6 +1363,76 @@ static void material_validate(const MaterialOutputs*expected){
     if(memcmp(&fresh,expected,sizeof(fresh)))HSD_Panic(__FILE__,__LINE__,"Material fast path differs from fresh evaluation");
     ++material_fast_checks;
 }
+/* Particles arrive as long runs of small quads whose state is the previous
+ * quad's, apart from a colour. `repeat` holds everything the setup of a merged
+ * primitive reads; while it still holds, the pending batch, the vertex layout
+ * and the material are already right and only a changed colour is evaluated.
+ * State that is missing here flushes the batch when it changes. */
+typedef struct {
+    u32 structure,layout,texture,color_update,alpha_update,pixel_format,point_size,point_offset,tex_offset,num_chans,legacy;
+    GXVtxFmt format;GXAttrType descriptors[26];DrawState draw;
+} RepeatState;
+static RepeatState repeat;static u32 repeat_serial;static int repeat_flat;
+static MPFlatPlan flat_plan;static unsigned flat_texture_matrix;
+static int words_equal(const void*a,const void*b,unsigned n){
+    const u32*x=a,*y=b;for(n/=4;n;--n)if(*x++!=*y++)return 0;return 1;}
+_Static_assert(!(sizeof(descriptors)&3)&&!(sizeof(DrawState)&3),"Compared by words");
+static int repeat_state_holds(GXVtxFmt fmt){
+    return repeat.structure==material_serial-color_serial&&repeat.layout==layout_serial&&repeat.format==fmt&&
+        (material_cache.tex_assigned||repeat.texture==active_texture)&&repeat.color_update==color_update&&repeat.alpha_update==alpha_update&&
+        repeat.pixel_format==pixel_format&&repeat.point_size==point_size&&repeat.point_offset==point_offset&&
+        repeat.tex_offset==tex_offsets[active_coord&7][1]&&repeat.num_chans==num_chans&&repeat.legacy==shade_legacy_clamp&&
+        words_equal(repeat.descriptors,descriptors,sizeof(descriptors))&&words_equal(&repeat.draw,&draw,sizeof(draw));
+}
+/* Whether the vertex loop in flat_quads.h covers this primitive's layout. */
+static int flat_plan_build(void){
+    if(!flat_shading||layer_active||tint_active||field_count!=2||fields[0].kind!=GX_VA_POS||fields[1].kind!=primary_uv_attr)return 0;
+    const u32*gen=texgen_configuration[active_coord&7];
+    if(gen[0]!=GX_TG_MTX2x4||gen[1]<GX_TG_TEX0||gen[1]>GX_TG_TEX7||gen[3]||(gen[4]!=GX_PTIDENTITY&&gen[4]/3<64))return 0;
+    for(unsigned i=0;i<2;++i){const VertexField*f=&fields[i];
+        if(f->mode!=GX_DIRECT&&f->mode!=GX_INDEX8)return 0;
+        *(i?&flat_plan.uv:&flat_plan.pos)=(MPFlatField){f->offset,f->mode,f->type,f->count,f->stride,f->scale,f->array};}
+    flat_plan.stride=vertex_bytes;flat_texture_matrix=gen[2]!=GX_IDENTITY&&gen[2]/3<64?gen[2]:~0u;
+    return 1;
+}
+_Static_assert(GX_INDEX8==MP_FLAT_INDEX8,"Flat quad attribute mode");
+static void repeat_save(GXVtxFmt fmt){
+    repeat=(RepeatState){.structure=material_serial-color_serial,.layout=layout_serial,.texture=active_texture,.color_update=color_update,
+        .alpha_update=alpha_update,.pixel_format=pixel_format,.point_size=point_size,.point_offset=point_offset,
+        .tex_offset=tex_offsets[active_coord&7][1],.num_chans=num_chans,.legacy=shade_legacy_clamp,.format=fmt,.draw=draw};
+    memcpy(repeat.descriptors,descriptors,sizeof(descriptors));
+    repeat_serial=material_serial;repeat_flat=flat_plan_build();
+}
+/* The colour registers of the last evaluation, when only those changed. */
+static void repeat_recolor(void){
+    MaterialInputs*m=&material_inputs;
+    if(!words_equal(m->material,material,sizeof(material))||!words_equal(m->ambient,ambient,sizeof(ambient))||
+       !words_equal(m->tev,tev_color,sizeof(tev_color))||!words_equal(m->konst,konst_color,sizeof(konst_color))){
+        prepare_color();++material_color_hits;
+        material_cache.overlay=material_overlay;material_cache.light=material_light;
+        material_cache.overlay_stages=overlay_stages;material_cache.overlay_alpha=overlay_alpha;
+        /* The combiner's constants belong to the draw, not to its vertices. */
+        if(material_overlay!=pending_draw.overlay||material_light!=pending_draw.light){
+            submit_batch(1);pending_draw.overlay=material_overlay;pending_draw.light=material_light;}
+        memcpy(m->material,material,sizeof(material));memcpy(m->ambient,ambient,sizeof(ambient));
+        memcpy(m->tev,tev_color,sizeof(tev_color));memcpy(m->konst,konst_color,sizeof(konst_color));
+    }
+    material_cache.serial=repeat_serial=material_serial;
+}
+/* A whole quad primitive at once. Falls back when the batch must be split. */
+static int flat_quads(const u8*bytes,unsigned n){
+    if(!repeat_flat||!pending_open||primitive!=GX_QUADS||primitive_count||n!=remaining||(n&3)||mp_gx_repeat_disable||
+       batch_count+n>384||batch_index_count+n/4*6>1152||(ztexture[0]==GX_ZT_REPLACE&&ztexture[1]==GX_TF_Z8))return 0;
+    geometry_cancel();
+    MPFlatPlan*p=&flat_plan;mp_flat_viewport(p,viewport);
+    p->model=(const float(*)[4])position_mtx[(current_mtx/3)&63];p->projection=(const float(*)[4])projection;
+    p->texture=flat_texture_matrix==~0u?NULL:(const float(*)[4])(flat_texture_matrix<30?position_mtx:texture_mtx)[flat_texture_matrix/3];
+    memcpy(p->color,flat_color,sizeof(flat_color));
+    mp_flat_vertices(p,bytes,n,batch+batch_count);
+    for(unsigned i=0;i<n;i+=4){unsigned v=batch_count+i;triangle(v,v+1,v+2);triangle(v,v+2,v+3);first=v;}
+    batch_count+=n;primitive_count=n;previous[0]=batch_count-2;previous[1]=batch_count-1;
+    flat_vertices+=n;mp_gx_flat_quads+=n/4;return 1;
+}
 void GXBegin(GXPrimitive type,GXVtxFmt fmt,u16 nverts)
 {
     unsigned points=type==GX_POINTS,lines=type==GX_LINES||type==GX_LINESTRIP;
@@ -1356,6 +1449,17 @@ void GXBegin(GXPrimitive type,GXVtxFmt fmt,u16 nverts)
     if(merge&&(channel_configuration[GX_COLOR0][0]||channel_configuration[GX_ALPHA0][0]||
        (num_chans>1&&(channel_configuration[GX_COLOR1][0]||channel_configuration[GX_ALPHA1][0]))))merge=0;
     if(!merge)flush();
+    if(merge&&pending_open&&batch_index_count&&!material_fast_validate&&!mp_gx_repeat_disable){
+        if(repeat_state_holds(fmt)){
+            material_restore();
+            u32 started=profile_begin_sequence++%PROFILE_PERIOD?0:mp_platform_ticks();
+            if(repeat_serial!=material_serial)repeat_recolor();
+            fallback_vertices[8]+=nverts;++mp_gx_merged_primitives;++mp_gx_repeated_primitives;
+            primitive=type;remaining=nverts;primitive_count=0;fifo_size=0;
+            if(started)profile_begin+=(mp_platform_ticks()-started)*PROFILE_PERIOD;
+            return;
+        }
+    }
     u32 begin_start=profile_begin_sequence++%PROFILE_PERIOD?0:mp_platform_ticks();
     unsigned kind=points|(lines<<1);
     int fast=material_state_matches(kind);
@@ -1439,6 +1543,7 @@ void GXBegin(GXPrimitive type,GXVtxFmt fmt,u16 nverts)
         vertex_bytes+=n;
     }
     if(vertex_bytes>sizeof(fifo)||!vertex_bytes)HSD_Panic(__FILE__,__LINE__,"Invalid GX vertex stride");
+    if(merge&&pending_open)repeat_save(fmt);
     if(begin_start)profile_begin+=(mp_platform_ticks()-begin_start)*PROFILE_PERIOD;
 }
 static void write_byte(u8 x){if(!remaining)HSD_Panic(__FILE__,__LINE__,"GX FIFO write outside primitive");fifo[fifo_size++]=x;if(fifo_size==vertex_bytes){vertex(fifo);fifo_size=0;if(!--remaining&&!pending_open)flush();}}
@@ -1448,6 +1553,8 @@ void mp_gxr_write_bytes(const u8*b,unsigned n){
     u32 start=profile_bytes_sequence++%PROFILE_PERIOD?0:mp_platform_ticks();
     while(n){
         if(!remaining)HSD_Panic(__FILE__,__LINE__,"GX FIFO write outside primitive");
+        if(!fifo_size&&n>=remaining*vertex_bytes){unsigned whole=remaining*vertex_bytes;
+            if(flat_quads(b,remaining)){b+=whole;n-=whole;remaining=0;continue;}}
         unsigned take=vertex_bytes-fifo_size;if(take>n)take=n;
         if(!fifo_size&&take==vertex_bytes)vertex(b);
         else{memcpy(fifo+fifo_size,b,take);fifo_size+=take;if(fifo_size<vertex_bytes){b+=take;n-=take;continue;}vertex(fifo);}
@@ -1567,8 +1674,8 @@ static void call_display_list(void*list,u32 nbytes){
 }
 void GXClearVtxDesc(void){memset(descriptors,0,sizeof(descriptors));}
 void GXSetVtxDesc(GXAttr a,GXAttrType t){if(a==GX_VA_NBT)a=GX_VA_NRM;if(a<26)descriptors[a]=t;}
-void GXSetVtxAttrFmt(GXVtxFmt f,GXAttr a,GXCompCnt c,GXCompType t,u8 frac){if(a==GX_VA_NBT)a=GX_VA_NRM;if(a<26&&f<8)formats[f][a]=(Format){c,t,frac};}
-void GXSetArray(GXAttr a,const void*p,u8 stride){if(a==GX_VA_NBT)a=GX_VA_NRM;if(a<26){arrays[a]=p;strides[a]=stride;}}
+void GXSetVtxAttrFmt(GXVtxFmt f,GXAttr a,GXCompCnt c,GXCompType t,u8 frac){if(a==GX_VA_NBT)a=GX_VA_NRM;if(a<26&&f<8){Format*o=&formats[f][a];if(o->count!=c||o->type!=t||o->frac!=frac){*o=(Format){c,t,frac};++layout_serial;}}}
+void GXSetArray(GXAttr a,const void*p,u8 stride){if(a==GX_VA_NBT)a=GX_VA_NRM;if(a<26&&(arrays[a]!=p||strides[a]!=stride)){arrays[a]=p;strides[a]=stride;++layout_serial;}}
 void GXSetCurrentMtx(u32 id){current_mtx=id;}
 void GXLoadPosMtxImm(Mtx m,u32 id){if(id/3<64)memcpy(position_mtx[id/3],m,sizeof(Mtx));}
 void GXLoadNrmMtxImm(Mtx m,u32 id){if(id/3<64)memcpy(normal_mtx[id/3],m,sizeof(Mtx));}
@@ -1583,13 +1690,13 @@ void GXSetCullMode(GXCullMode mode){draw.cull=mode;}
 void GXSetZMode(GXBool enable,GXCompare func,GXBool update){draw.depth_test=enable;draw.depth_func=func;draw.depth_write=update;}
 void GXSetBlendMode(GXBlendMode type,GXBlendFactor src,GXBlendFactor dst,GXLogicOp op){draw.blend=type|(op<<8);draw.src=src;draw.dst=dst;}
 static void channel_color(GXColor *table,GXChannelID chan,GXColor c){GXColor*dst=&table[chan&1];if(chan<2){dst->r=c.r;dst->g=c.g;dst->b=c.b;}else if(chan<4)dst->a=c.a;else *dst=c;}
-void GXSetChanMatColor(GXChannelID chan,GXColor c){GXColor old[2];memcpy(old,material,sizeof(old));channel_color(material,chan,c);if(memcmp(old,material,sizeof(old)))++material_serial;}
-void GXSetChanAmbColor(GXChannelID chan,GXColor c){GXColor old[2];memcpy(old,ambient,sizeof(old));channel_color(ambient,chan,c);if(memcmp(old,ambient,sizeof(old)))++material_serial;}
+void GXSetChanMatColor(GXChannelID chan,GXColor c){GXColor old[2];memcpy(old,material,sizeof(old));channel_color(material,chan,c);if(memcmp(old,material,sizeof(old))){++material_serial;++color_serial;}}
+void GXSetChanAmbColor(GXChannelID chan,GXColor c){GXColor old[2];memcpy(old,ambient,sizeof(old));channel_color(ambient,chan,c);if(memcmp(old,ambient,sizeof(old))){++material_serial;++color_serial;}}
 void GXSetChanCtrl(GXChannelID chan,GXBool en,GXColorSrc a,GXColorSrc m,u32 mask,GXDiffuseFn diff,GXAttnFn attn){if(chan<6){u32 value[]={en,a,m,mask,attn==GX_AF_SPEC?GX_DF_NONE:diff,attn};if(chan>=GX_COLOR0A0){if(memcmp(channel_configuration[chan&1],value,sizeof(value))||memcmp(channel_configuration[2+(chan&1)],value,sizeof(value))){memcpy(channel_configuration[chan&1],value,sizeof(value));memcpy(channel_configuration[2+(chan&1)],value,sizeof(value));++material_serial;}}else if(memcmp(channel_configuration[chan],value,sizeof(value))){memcpy(channel_configuration[chan],value,sizeof(value));++material_serial;}}}
 void GXSetNumChans(u8 n){num_chans=n;}
 void GXSetNumTexGens(u8 n){MATERIAL_STORE(texgens,n);}
 void GXSetNumTevStages(u8 n){MATERIAL_STORE(num_stages,n);}
-void GXSetTexCoordGen2(GXTexCoordID id,GXTexGenType func,GXTexGenSrc src,u32 mtx,GXBool norm,u32 post){if(id<8){u32*v=texgen_configuration[id];v[0]=func;v[1]=src;v[2]=mtx;v[3]=norm;v[4]=post;}}
+void GXSetTexCoordGen2(GXTexCoordID id,GXTexGenType func,GXTexGenSrc src,u32 mtx,GXBool norm,u32 post){if(id<8){u32*v=texgen_configuration[id];if(v[0]!=(u32)func||v[1]!=(u32)src||v[2]!=mtx||v[3]!=norm||v[4]!=post){v[0]=func;v[1]=src;v[2]=mtx;v[3]=norm;v[4]=post;++layout_serial;}}}
 void GXSetTevOrder(GXTevStageID s,GXTexCoordID coord,GXTexMapID map,GXChannelID color){u32*v=tev_configuration[s&15];MATERIAL_STORE(v[0],coord);MATERIAL_STORE(v[1],map);MATERIAL_STORE(v[2],color);if(map<8)active_texture=map;}
 void GXSetTevColorIn(GXTevStageID s,GXTevColorArg a,GXTevColorArg b,GXTevColorArg c,GXTevColorArg d){u32*v=tev_configuration[s&15];MATERIAL_STORE(v[3],a);MATERIAL_STORE(v[4],b);MATERIAL_STORE(v[5],c);MATERIAL_STORE(v[6],d);}
 void GXSetTevAlphaIn(GXTevStageID s,GXTevAlphaArg a,GXTevAlphaArg b,GXTevAlphaArg c,GXTevAlphaArg d){u32*v=tev_configuration[s&15];MATERIAL_STORE(v[7],a);MATERIAL_STORE(v[8],b);MATERIAL_STORE(v[9],c);MATERIAL_STORE(v[10],d);}
@@ -1599,8 +1706,8 @@ void GXSetTevSwapMode(GXTevStageID s,GXTevSwapSel ras,GXTevSwapSel tex){MATERIAL
 void GXSetTevKColorSel(GXTevStageID s,GXTevKColorSel sel){MATERIAL_STORE(tev_configuration[s&15][23],sel);}
 void GXSetTevKAlphaSel(GXTevStageID s,GXTevKAlphaSel sel){MATERIAL_STORE(tev_configuration[s&15][24],sel);}
 void GXSetTevOp(GXTevStageID s,GXTevMode mode){GXTevColorArg c=s?GX_CC_CPREV:GX_CC_RASC;GXTevAlphaArg a=s?GX_CA_APREV:GX_CA_RASA;switch(mode){case GX_MODULATE:GXSetTevColorIn(s,GX_CC_ZERO,GX_CC_TEXC,c,GX_CC_ZERO);GXSetTevAlphaIn(s,GX_CA_ZERO,GX_CA_TEXA,a,GX_CA_ZERO);break;case GX_DECAL:GXSetTevColorIn(s,c,GX_CC_TEXC,GX_CC_TEXA,GX_CC_ZERO);GXSetTevAlphaIn(s,GX_CA_ZERO,GX_CA_ZERO,GX_CA_ZERO,a);break;case GX_BLEND:GXSetTevColorIn(s,c,GX_CC_ONE,GX_CC_TEXC,GX_CC_ZERO);GXSetTevAlphaIn(s,GX_CA_ZERO,GX_CA_TEXA,a,GX_CA_ZERO);break;case GX_REPLACE:GXSetTevColorIn(s,GX_CC_ZERO,GX_CC_ZERO,GX_CC_ZERO,GX_CC_TEXC);GXSetTevAlphaIn(s,GX_CA_ZERO,GX_CA_ZERO,GX_CA_ZERO,GX_CA_TEXA);break;case GX_PASSCLR:GXSetTevColorIn(s,GX_CC_ZERO,GX_CC_ZERO,GX_CC_ZERO,c);GXSetTevAlphaIn(s,GX_CA_ZERO,GX_CA_ZERO,GX_CA_ZERO,a);break;}GXSetTevColorOp(s,GX_TEV_ADD,GX_TB_ZERO,GX_CS_SCALE_1,1,GX_TEVPREV);GXSetTevAlphaOp(s,GX_TEV_ADD,GX_TB_ZERO,GX_CS_SCALE_1,1,GX_TEVPREV);}
-void GXSetTevColor(GXTevRegID id,GXColor c){if(memcmp(&tev_color[id&3],&c,sizeof(c))){tev_color[id&3]=c;++material_serial;}}
-void GXSetTevKColor(GXTevKColorID id,GXColor c){if(memcmp(&konst_color[id&3],&c,sizeof(c))){konst_color[id&3]=c;++material_serial;}}
+void GXSetTevColor(GXTevRegID id,GXColor c){if(memcmp(&tev_color[id&3],&c,sizeof(c))){tev_color[id&3]=c;++material_serial;++color_serial;}}
+void GXSetTevKColor(GXTevKColorID id,GXColor c){if(memcmp(&konst_color[id&3],&c,sizeof(c))){konst_color[id&3]=c;++material_serial;++color_serial;}}
 void GXSetColorUpdate(GXBool x){color_update=x;}void GXSetAlphaUpdate(GXBool x){alpha_update=x;}
 void GXSetDstAlpha(GXBool en,u8 a){dst_alpha=(en<<8)|a;}void GXSetDither(GXBool x){dither=x;}
 void GXSetZCompLoc(GXBool x){zcomp_location=x;}

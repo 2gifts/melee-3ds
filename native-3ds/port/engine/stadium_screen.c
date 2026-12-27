@@ -11,14 +11,23 @@
  *  - A view is captured on one drawn frame in three, and on fewer the more
  *    there is to draw, while the stage transforms, or while frames are late
  *    (picture_interval).
- *  - The text window is not redrawn while a live view covers it.
+ *  - The text window, about 100 draws, is redrawn on one drawn frame in
+ *    three, and not at all while a live view covers it.
  *
  * A pause stops the pictures, as it stops the stage. But it also brings the
  * fighters' full models (performance.c), so its first drawn frame gives one
  * more picture, which then stays until the game goes on. The pause camera has
  * already moved by then, so that one frame is drawn from where the camera was
- * before (mp_stadium_screen_frame). Only the drawing: the pause camera is put
- * back right after it.
+ * in the last game step before it (mp_stadium_screen_step). Not in the last
+ * drawn frame: several steps can pass between two of those, and the crop of
+ * the close-up is always the last step's. The game sets its camera object
+ * again whenever it draws, so the old view goes in right after that
+ * (mp_stadium_screen_camera), and the pause camera is put back once the
+ * picture is taken.
+ *
+ * With 3D on, the world is drawn slightly narrower to cover the edges of both
+ * eyes (display.c). The copied rectangle is narrowed with it, so a picture
+ * holds what the game meant to be in it.
  *
  * The view of the whole stage shows the screen itself, with the picture before
  * it, and so on. That depth is free: one capture copies one finished frame,
@@ -32,7 +41,7 @@
  * the random numbers behind both stay the game's own, so consoles that play
  * the same match stay in step whatever each of them draws.
  *
- * Call sites: grpstadium.c in tools/engine_overlays.py.
+ * Call sites: grpstadium.c and camera.c in tools/engine_overlays.py.
  * Tests: tools/test_stadium_screen.py. */
 #ifndef MP_STADIUM_SCREEN_TEST
 #include <dolphin/gx.h>
@@ -59,6 +68,10 @@ enum { DRAW_LEVELS = sizeof(draw_limits) / sizeof(draw_limits[0]) };
  * Fewer draws also bring one step after ON_TIME_FRAMES; more count at once. */
 enum { LATE_FRAMES = 4, ON_TIME_FRAMES = 60, ON_TIME_FRAMES_TOP = 300 };
 
+/* The text: drawn frames per redraw, and how many a new mode gets in a row
+ * first, as its text may only be complete after the next game step. */
+enum { TEXT_INTERVAL = 3, TEXT_FIRST = 2 };
+
 typedef struct StadiumScreenLoad {
     unsigned history; /* one bit per drawn frame: was it late? */
     int level;
@@ -72,9 +85,12 @@ extern unsigned mp_platform_vblank_count(void);
 extern unsigned mp_platform_frame_interval(void);
 extern unsigned mp_platform_frame_draws(void);
 extern int mp_performance_match_paused(void);
+extern float mp_display_stereo_margin(void);
 
 static int captured; /* the current view has a picture */
 static int since;    /* drawn frames since that picture */
+static int text_new;   /* frames that still redraw the text at once */
+static int text_since; /* drawn frames since the text was redrawn */
 static StadiumScreenLoad load;
 static unsigned last_retrace;
 static int timed; /* last_retrace is the previous drawn frame's */
@@ -85,10 +101,11 @@ typedef struct StadiumScreenView {
     float fov, near, far;
 } StadiumScreenView;
 
-static StadiumScreenView drawn_view; /* the last frame before a pause */
-static HSD_CObj* drawn_camera;
+static StadiumScreenView step_view; /* the last game step before a pause */
+static int step_known;
+static int move_camera; /* this frame is to be drawn from step_view */
 static StadiumScreenView pause_view;
-static HSD_CObj* moved_camera; /* drawn from drawn_view, to be put back */
+static HSD_CObj* moved_camera; /* drawn from step_view, to be put back */
 
 /* Account for one drawn frame that took RETRACES screen refreshes and was
  * meant to take TARGET, with DRAWS in the frame before it. Returns how many
@@ -153,18 +170,43 @@ static void view_set(HSD_CObj* camera, StadiumScreenView* view)
     HSD_CObjSetFar(camera, view->far);
 }
 
-/* Each drawn frame, before the main CAMERA draws. LIVE: the big screen is in
+/* Each game step, drawn or not, once the main camera has moved: the view a
+ * drawing of this step would have. The camera object cannot tell, as it is
+ * only set when something is drawn. */
+void mp_stadium_screen_step(const Vec3* eye, const Vec3* interest, float fov,
+                            float near, float far)
+{
+    if (!mp_performance_match_paused()) {
+        step_view.eye = *eye;
+        step_view.interest = *interest;
+        step_view.fov = fov;
+        step_view.near = near;
+        step_view.far = far;
+        step_known = 1;
+    }
+}
+
+/* Each drawn frame, before the main camera draws. LIVE: the big screen is in
  * a live view, so the first frame of a pause will be captured. */
-void mp_stadium_screen_frame(HSD_CObj* camera, int live)
+void mp_stadium_screen_frame(int live)
 {
     moved_camera = NULL;
+    move_camera = 0;
     if (!mp_performance_match_paused()) {
         pause_captured = 0;
-        view_get(camera, &drawn_view);
-        drawn_camera = camera;
-    } else if (live && !pause_captured && camera == drawn_camera) {
+    } else if (live && !pause_captured && step_known) {
+        move_camera = 1;
+    }
+}
+
+/* Each drawn frame, on every stage: the game has just set its main CAMERA for
+ * drawing, which is about to begin. */
+void mp_stadium_screen_camera(HSD_CObj* camera)
+{
+    if (move_camera) {
+        move_camera = 0;
         view_get(camera, &pause_view);
-        view_set(camera, &drawn_view);
+        view_set(camera, &step_view);
         moved_camera = camera;
     }
 }
@@ -173,12 +215,31 @@ void mp_stadium_screen_frame(HSD_CObj* camera, int live)
 void mp_stadium_screen_change(void)
 {
     captured = 0;
+    text_new = TEXT_FIRST;
     timed = 0; /* the frames in between were not counted */
 }
 
 int mp_stadium_screen_captured(void)
 {
     return captured;
+}
+
+/* Each drawn frame: redraw the text window? What it shows stands still in a
+ * pause, and is covered once a live view has its picture. */
+int mp_stadium_screen_text_due(void)
+{
+    if (captured) {
+        return 0;
+    }
+    if (text_new > 0) {
+        text_new--;
+    } else if (mp_performance_match_paused() ||
+               ++text_since < TEXT_INTERVAL)
+    {
+        return 0;
+    }
+    text_since = 0;
+    return 1;
 }
 
 /* Each drawn frame of a live view: may it be captured? TAKEN is the stage's
@@ -224,6 +285,12 @@ void mp_stadium_screen_capture(HSD_ImageDesc* image, int x, int y, int width,
         }
     }
     since = 0;
+    {
+        float margin = mp_display_stereo_margin();
+        int right = 320.5F + (x + width - 320) / margin;
+        x = 320.5F + (x - 320) / margin;
+        width = right - x;
+    }
     GXSetTexCopySrc(x, y, width, height);
     GXSetTexCopyDst(image->width, image->height, image->format, GX_FALSE);
     mp_gx_copy_mode(4); /* a picture: the 4:3 view, averaged */

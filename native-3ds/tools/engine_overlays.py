@@ -352,7 +352,7 @@ extern ToyAnimState Toy_804A2AA8;
         out.write_text(changed,encoding='utf-8');return out
     if source.name=='grpstadium.c':
         # Pokemon Stadium's big screen shows EFB copies of the frame: a 250x160
-        # text window (rendered and copied every frame) and two live views, the
+        # text window (the original renders and copies it every frame) and two live views, the
         # whole stage and a player close-up. The live views go through
         # port/engine/stadium_screen.c, which keeps their cost down.
         changed=source.read_text(encoding='utf-8')
@@ -376,11 +376,19 @@ extern ToyAnimState Toy_804A2AA8;
             # Half of what the 3DS renders of the 640x406 it shows.
             ('    lb_800121FC(&wrapper->desc, 0x280, 0x196, 4, 0x7D3);\n','    lb_800121FC(&wrapper->desc, 0x280, 0x196, 4, 0x7D3);\n    mp_stadium_screen_image(&wrapper->desc, 160, 102);\n'),
             ('    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n','    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n    mp_stadium_screen_image(&wrapper->desc, 0x7C, 0x50);\n'),
-            # The text window: nothing shows it during a live view.
+            # Fewer draws for the models (port/engine/stadium_models.c). State 5
+            # raises the new terrain (xE8) while the old one (xE4) still stands.
+            ('            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n','            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n        mp_stadium_model_created(id, GET_JOBJ(gobj));\n'),
+            ('        grStadium_801D4548(gobj);\n','''        grStadium_801D4548(gobj);
+        if (gp->u.stadium.xDC == 5 && gp->u.stadium.xE4 != NULL && gp->u.stadium.xE8 != NULL) {
+            mp_stadium_models_change(GET_JOBJ(gp->u.stadium.xE4), GET_JOBJ(gp->u.stadium.xE8), gp->u.stadium.xD8 * 2 >= yakumono_param->x14);
+        }
+'''),
+            # The text window: not every frame, and not under a live view.
             ('''    cobj = GET_COBJ(gobj);
     wrapper = GET_WRAPPER(gobj);
-    if (HSD_CObjSetCurrent(cobj) != 0) {''','''    mp_stadium_screen_frame(GET_COBJ(Camera_80030A50()), mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
-    if (mp_stadium_screen_captured()) {
+    if (HSD_CObjSetCurrent(cobj) != 0) {''','''    mp_stadium_screen_frame(mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
+    if (!mp_stadium_screen_text_due()) {
         return;
     }
     cobj = GET_COBJ(gobj);
@@ -388,9 +396,11 @@ extern ToyAnimState Toy_804A2AA8;
     if (HSD_CObjSetCurrent(cobj) != 0) {'''),
             ('static struct grPStadium_YakumonoParam {','''extern void mp_stadium_screen_change(void);
 extern int mp_stadium_screen_captured(void);
+extern int mp_stadium_screen_text_due(void);
+extern void mp_stadium_model_created(int, HSD_JObj*);
+extern void mp_stadium_models_change(HSD_JObj*, HSD_JObj*, int);
 extern int mp_stadium_screen_due(int);
-extern void mp_stadium_screen_frame(HSD_CObj*, int);
-extern HSD_GObj* Camera_80030A50(void);
+extern void mp_stadium_screen_frame(int);
 extern void mp_stadium_screen_image(HSD_ImageDesc*, int, int);
 extern void mp_stadium_screen_capture(HSD_ImageDesc*, int, int, int, int, int);
 static int mp_stadium_screen_mode(void)
@@ -588,6 +598,47 @@ unsigned mp_bottom_css(unsigned slot)
     if source.name=='camera.c':
         changed=changed.replace('    lbRefract_8002247C(cobj);',
             '    extern void mp_display_set_world(HSD_CObj*);\n    mp_display_set_world(cobj);\n    lbRefract_8002247C(cobj);')
+        # Pokemon Stadium's big screen shows a pause from where the camera was
+        # in the last game step (port/engine/stadium_screen.c).
+        old='        cm_803BCB18.callback[game_camera.mode](x);\n    }\n'
+        assert changed.count(old)==1
+        changed=changed.replace(old,old+'    mp_stadium_screen_record();\n')
+        # What Camera_8002A4AC will give the camera object when it is drawn.
+        old='void fn_8002F360(HSD_GObj* x)\n{'
+        assert changed.count(old)==1
+        changed=changed.replace(old,'''extern void mp_stadium_screen_step(const Vec3*, const Vec3*, float, float, float);
+extern void mp_stadium_screen_camera(HSD_CObj*);
+static void mp_stadium_screen_record(void)
+{
+    Vec3 eye = game_camera.transform.position;
+    Vec3 interest = game_camera.transform.interest;
+    float near = 0.1f, far = 16384.0f;
+    switch (game_camera.mode) {
+    case CAMERA_STANDARD:
+    case CAMERA_FIXED:
+    case CAMERA_FREE:
+        eye.x += game_camera.translation.x;
+        eye.y += game_camera.translation.y;
+        interest.x += game_camera.translation.x;
+        interest.y += game_camera.translation.y;
+        near = game_camera.nearz;
+        far = game_camera.farz;
+        break;
+    case CAMERA_TRAINING_MENU:
+    case CAMERA_CLEAR:
+    case CAMERA_BOSS_INTRO:
+        break;
+    default:
+        return;
+    }
+    mp_stadium_screen_step(&eye, &interest, game_camera.transform.fov, near, far);
+}
+
+'''+old)
+        # Setting the object is part of drawing, so the old view goes in after.
+        old='    Camera_8002A4AC(gobj);\n    lbShadow_8000F38C('
+        assert changed.count(old)==1
+        changed=changed.replace(old,'    Camera_8002A4AC(gobj);\n    mp_stadium_screen_camera(cobj);\n    lbShadow_8000F38C(')
     if source.name=='cobj.c':
         # Widen projection/erase extents and geometric visibility queries,
         # without modifying the descriptor or the camera tracking parameters.
@@ -927,6 +978,38 @@ unsigned mp_bottom_css(unsigned slot)
         changed=changed.replace(old,'    {\n        extern void mp_display_flat_callback(HSD_GObj*, int);\n        GObj_SetupGXLink(gobj, mp_display_flat_callback, 0xC, 0);\n    }')
     if source.name=='psdisp.c':
         changed=changed.replace('if (gp == NULL) {\n        *x = gp->pos.x;\n        *y = gp->pos.y;\n        *z = gp->pos.z;', 'if (gp == NULL) {\n        *x = pp->pos.x;\n        *y = pp->pos.y;\n        *z = pp->pos.z;')
+    if source.name=='psdisp.c':
+        # Leave out particles outside the picture (port/engine/particle_view.c)
+        # and, on Pokemon Stadium, some of the flames (stadium_fire.c). One
+        # that is left out must not become prev_kind: that is the state the
+        # last drawn one set up, fog included. The size is put back.
+        old='                if (!(pp->size < FLT_EPSILON)) {\n'
+        assert changed.count(old)==1
+        changed=changed.replace(old,'''                HSD_Particle* sized = pp;
+                f32 full_size = pp->size;
+                f32 drawn_size = full_size * mp_stadium_fire_scale(pp);
+                HSD_PSFormGroup** outlines = ((HSD_PSFormGroup***) psNumCmdList)[pp->bank];
+                if (outlines != NULL && outlines[pp->texGroup] != NULL) {
+                    form = outlines[pp->texGroup]->formTable[pp->poseNum];
+                }
+                if ((drawn_size == 0.0F && full_size != 0.0F) || !mp_particle_in_view(pp, drawn_size, form)) {
+                    pp = pp->next;
+                    continue;
+                }
+                pp->size = drawn_size;
+'''+old)
+        old='                prev_kind = pp->kind;\n                pp = pp->next;\n'
+        assert changed.count(old)==1
+        changed=changed.replace(old,'                sized->size = full_size;\n'+old)
+        old='    sp7B4 = 0;\n    do {\n'
+        assert changed.count(old)==1
+        changed=changed.replace(old,'    mp_particle_view_begin();\n'+old)
+        old='void psDispParticles(u32 target_link, u32 sw)\n'
+        assert changed.count(old)==1
+        changed=changed.replace(old,'''extern float mp_stadium_fire_scale(const HSD_Particle*);
+extern void mp_particle_view_begin(void);
+extern int mp_particle_in_view(const HSD_Particle*, float, const void*);
+'''+old)
     if source.name=='tydisplay.c':
         changed=re.sub(r'(?m)^inline (.*?) (_tyDisplay_803(?:18CB4|19994)_sort)',r'static inline \1 \2',changed)
         # Use the actual archive/joint/animation tables, not a struct cast
