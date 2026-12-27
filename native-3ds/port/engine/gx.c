@@ -20,6 +20,7 @@ extern int mp_be_memcmp_block(const void*,const void*,size_t);
 #include "shield_material.h"
 #include "cursor_material.h"
 #include "mask_material.h"
+#include "overlay_material.h"
 #include "stereo_config.h"
 #include "draw_flags.h"
 /* Every GX entry point below is the replay implementation (gxr_<name>).
@@ -43,8 +44,8 @@ unsigned mp_gx_stereo_depth;
 
 typedef MPGPUVertex RenderVertex;
 typedef struct {u32 image,width,height,format,palette,palette_format,palette_count;
-    u32 depth_test,depth_write,depth_func,blend,src,dst,cull,alpha_ref,color_mask,texture_rgb,texture_alpha,wrap_s,wrap_t,gpu,indices,index_count,geometry_id,scissor[4],points,point_size,point_offset,screen_width,layer;float convergence;} DrawState;
-_Static_assert(sizeof(DrawState)==34*4,"GX draw bridge layout");
+    u32 depth_test,depth_write,depth_func,blend,src,dst,cull,alpha_ref,color_mask,texture_rgb,texture_alpha,wrap_s,wrap_t,gpu,indices,index_count,geometry_id,scissor[4],points,point_size,point_offset,screen_width,layer,overlay;float convergence;} DrawState;
+_Static_assert(sizeof(DrawState)==35*4,"GX draw bridge layout");
 _Static_assert(__builtin_offsetof(DrawState,gpu)==20*4 && __builtin_offsetof(DrawState,indices)==21*4 &&
     __builtin_offsetof(DrawState,index_count)==22*4 && __builtin_offsetof(DrawState,geometry_id)==23*4 &&
     __builtin_offsetof(DrawState,layer)==32*4,"Owned draw pointer offsets");
@@ -91,6 +92,10 @@ static int reuse_list_state;
 static unsigned texture_used_rgb,texture_used_alpha;
 static unsigned raster_channels;
 static int flat_shading;static float flat_color[4];
+/* The current material's final blend stage (overlay_material.h): its constant
+ * and how many stages it takes away from the per-vertex evaluation. */
+static uint32_t material_overlay;static unsigned overlay_stages;
+volatile unsigned mp_gx_overlay_disable; /* Development comparison. */
 static MPShadePlan shade_plan;
 typedef struct {u32 stages,flat;GXColor material[2],colors[4],konst[4];float alpha[2];} ShadeKey;
 typedef struct {u32 stamp,hash;ShadeKey key;u32 config[16][30];float flat_color[4];MPShadePlan plan;
@@ -675,6 +680,7 @@ static void resolve_draw(DrawState*d,unsigned points){
      * perspective cameras too) keep their thin strokes crisp. */
     if(texture_mips)d->wrap_t|=1u<<13;
     d->layer=layer_active||tint_active?(u32)&texture_layer:0;
+    d->overlay=material_overlay;
     d->points=points;d->point_size=point_size;d->point_offset=tex_offsets[active_coord&7][1]?point_offset:0;
     /* GX face culling applies to polygon primitives only. CPU-expanded
      * lines and geometry-shader points have no original front/back face. */
@@ -780,6 +786,11 @@ static float alpha_arg(unsigned a,float reg[4][4],const float*ras,unsigned sel){
 static float tev_op(float a,float b,float c,float d,unsigned op,unsigned bias,unsigned scale,unsigned clamp){float value;if(op>=8)value=d+(((op&1)?a==b:a>b)?c:0);else value=d+(op==1?-1:1)*(a*(1-c)+b*c)+(bias==1?.5f:bias==2?-.5f:0);static const float scales[]={1,2,4,.5f};value*=scales[scale&3];if(clamp){if(value<0)value=0;if(value>1)value=1;}return value;}
 static void shade(float*out,const float raster[2][4]){if(!num_stages){memcpy(out,raster[0],16);return;}float reg[4][4];for(unsigned i=0;i<4;++i)for(unsigned k=0;k<4;++k)reg[i][k]=((u8*)&tev_color[i])[k]/255.f;for(unsigned i=0;i<num_stages&&i<16;++i){u32*s=tev_configuration[i];float value[4],ras[4];mp_raster_select(ras,raster,s[2]);for(unsigned k=0;k<3;++k)value[k]=tev_op(color_arg(s[3],k,reg,ras,s[23]),color_arg(s[4],k,reg,ras,s[23]),color_arg(s[5],k,reg,ras,s[23]),color_arg(s[6],k,reg,ras,s[23]),s[11],s[12],s[13],s[14]);value[3]=tev_op(alpha_arg(s[7],reg,ras,s[24]),alpha_arg(s[8],reg,ras,s[24]),alpha_arg(s[9],reg,ras,s[24]),alpha_arg(s[10],reg,ras,s[24]),s[16],s[17],s[18],s[19]);for(unsigned k=0;k<3;++k)reg[s[15]&3][k]=value[k];reg[s[20]&3][3]=value[3];}memcpy(out,reg[0],16);}
 static void triangle(unsigned a,unsigned b,unsigned c){batch_indices[batch_index_count++]=a;batch_indices[batch_index_count++]=b;batch_indices[batch_index_count++]=c;}
+static unsigned shade_stages(void){return (num_stages<16?num_stages:16)-overlay_stages;}
+/* shade() without the stage the combiner applies. */
+static void shade_material(float*out,const float raster[2][4]){
+    unsigned stages=num_stages;num_stages=shade_stages();shade(out,raster);num_stages=stages;
+}
 static float dot3(const float*a,const float*b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 static void raster_color(float*out,GXColor vertex_color,const float*eye,const float*normal,unsigned channel){
     const u8*vc=(const u8*)&vertex_color;
@@ -839,7 +850,7 @@ static void canonical_shade_key(ShadeKey*key){
  * Keep the legacy cache independently selectable in the development build. */
 #ifdef MP_MATERIAL_PROGRAM_TEST
 static void prepare_material_program(void){
-    clamped_plan.valid=0;
+    clamped_plan.valid=0;material_overlay=0;overlay_stages=0;
     ShadeBindingKey binding={0};ShadeKey*key=&binding.key;
     key->stages=num_stages<16?num_stages:16;
     key->flat=flat_shading|(shade_legacy_clamp<<1)|((!shade_clamped_disable)<<2);
@@ -868,7 +879,7 @@ static void prepare_material_program(void){
     /* Compile with the ORIGINAL values, not masked cache-key constants.
      * Validation therefore detects an incorrectly declared dependency. */
     if(flat_shading){float zero[3]={0},ras[2][4]={{0}};raster_color(ras[0],material[0],zero,zero,0);
-        if(raster_channels&2)raster_color(ras[1],material[1],zero,zero,1);shade(flat_color,ras);}
+        if(raster_channels&2)raster_color(ras[1],material[1],zero,zero,1);shade_material(flat_color,ras);}
     else{float colors[4][4],konst[4][4];
         for(unsigned i=0;i<4;++i)for(unsigned j=0;j<4;++j){colors[i][j]=((u8*)&tev_color[i])[j]/255.f;konst[i][j]=((u8*)&konst_color[i])[j]/255.f;}
         mp_shade_compile_channels(&shade_plan,tev_configuration,num_stages,colors,konst,raw_alpha);
@@ -891,7 +902,9 @@ static void prepare_material(void)
 #ifdef MP_MATERIAL_PROGRAM_TEST
     if(!shade_program_disable){prepare_material_program();return;}
 #endif
-    ShadeKey key;key.stages=num_stages<16?num_stages:16;key.flat=flat_shading|(shade_legacy_clamp<<1);
+    material_overlay=0;overlay_stages=!mp_gx_overlay_disable&&mp_overlay_material(tev_configuration,num_stages,
+        (const unsigned char(*)[4])tev_color,(const unsigned char(*)[4])konst_color,&material_overlay);
+    ShadeKey key;key.stages=shade_stages();key.flat=flat_shading|(shade_legacy_clamp<<1);
 #if defined(MP_CLAMPED_SHADE_TEST) || defined(MP_CLAMPED_SHADE)
     clamped_plan.valid=0;key.flat|=(!shade_clamped_disable)<<2;
 #endif
@@ -917,12 +930,12 @@ static void prepare_material(void)
             return;}
     }else ++shade_misses;
     if(flat_shading){float zero[3]={0},ras[2][4]={{0}};raster_color(ras[0],material[0],zero,zero,0);
-        if(raster_channels&2)raster_color(ras[1],material[1],zero,zero,1);shade(flat_color,ras);}
+        if(raster_channels&2)raster_color(ras[1],material[1],zero,zero,1);shade_material(flat_color,ras);}
     else {float colors[4][4],konst[4][4];for(unsigned i=0;i<4;++i)for(unsigned j=0;j<4;++j){colors[i][j]=((u8*)&tev_color[i])[j]/255.f;konst[i][j]=((u8*)&konst_color[i])[j]/255.f;}
-        mp_shade_compile_channels(&shade_plan,tev_configuration,num_stages,colors,konst,key.alpha);
+        mp_shade_compile_channels(&shade_plan,tev_configuration,key.stages,colors,konst,key.alpha);
 #if defined(MP_CLAMPED_SHADE_TEST) || defined(MP_CLAMPED_SHADE)
         if(!shade_plan.valid&&!shade_clamped_disable){
-            mp_clamped_compile(&clamped_plan,tev_configuration,num_stages,colors,konst,key.alpha);
+            mp_clamped_compile(&clamped_plan,tev_configuration,key.stages,colors,konst,key.alpha);
             shade_clamped_hits+=clamped_plan.valid;
         }
 #endif
@@ -1111,14 +1124,14 @@ static void vertex(const u8*bytes)
         else if(!shade_clamped_disable&&clamped_plan.valid){
             ++shade_clamped_vertices;mp_clamped_apply(&clamped_plan,v.color,ras);
 #ifdef MP_CLAMPED_SHADE_TEST
-            if(shade_clamped_validate){float reference[4];shade(reference,ras);
+            if(shade_clamped_validate){float reference[4];shade_material(reference,ras);
                 for(unsigned j=0;j<4;++j)if(!(fabsf(v.color[j]-reference[j])<=.00002f+.000002f*fabsf(reference[j])))
                     HSD_Panic(__FILE__,__LINE__,"Compiled clamped color differs from original TEV evaluation");
                 ++shade_clamped_checks;}
 #endif
         }
 #endif
-        else{++slow_vertices;shade(v.color,ras);}
+        else{++slow_vertices;shade_material(v.color,ras);}
     }
     if(ztexture[0]==GX_ZT_REPLACE&&ztexture[1]==GX_TF_Z8)v.pos[2]=0;
     /* GX cameras can draw into a sub-rectangle of the EFB. PICA uses one
@@ -1192,7 +1205,7 @@ typedef struct{u32 kind,legacy,stages,texgens,ind,clr[2],chan[6][6];GXColor mate
 static MaterialInputs material_inputs;
 static u32 material_tev[16][30];
 static GXTexObj material_textures[8];static GXTlutObj material_palettes[32];
-static struct{u32 serial,valid,uses_textures,tex_assigned,layer_assigned,used_rgb,used_alpha,channels,texture,coord,layer_coord,layer,tint;int flat;} material_cache;
+static struct{u32 serial,valid,uses_textures,tex_assigned,layer_assigned,used_rgb,used_alpha,channels,texture,coord,layer_coord,layer,tint,overlay,overlay_stages;int flat;} material_cache;
 unsigned material_fast_hits,material_fast_compares,material_fast_misses;
 static void material_capture(MaterialInputs*m,unsigned kind){
     m->kind=kind;m->legacy=shade_legacy_clamp;m->stages=num_stages;m->texgens=texgens;m->ind=ind_count;
@@ -1227,12 +1240,14 @@ static void material_save(unsigned kind,unsigned uses_textures,unsigned tex_assi
     material_cache.used_rgb=texture_used_rgb;material_cache.used_alpha=texture_used_alpha;material_cache.channels=raster_channels;
     material_cache.texture=active_texture;material_cache.coord=active_coord;material_cache.layer_coord=layer_coord;
     material_cache.layer=layer_active;material_cache.tint=tint_active;material_cache.flat=flat_shading;
+    material_cache.overlay=material_overlay;material_cache.overlay_stages=overlay_stages;
 }
 static void material_restore(void){
     texture_used_rgb=material_cache.used_rgb;texture_used_alpha=material_cache.used_alpha;raster_channels=material_cache.channels;
     if(material_cache.tex_assigned){active_texture=material_cache.texture;active_coord=material_cache.coord;}
     if(material_cache.layer_assigned)layer_coord=material_cache.layer_coord;
     layer_active=material_cache.layer;tint_active=material_cache.tint;flat_shading=material_cache.flat;
+    material_overlay=material_cache.overlay;overlay_stages=material_cache.overlay_stages;
 }
 unsigned material_color_hits;
 static void prepare_material(void);
@@ -1243,7 +1258,7 @@ static void material_recolor(unsigned kind){
 /* Development check: evaluate every fast-path hit fully and compare. */
 volatile unsigned material_fast_validate;
 unsigned material_fast_checks;
-typedef struct{unsigned used_rgb,used_alpha,channels,texture,coord,layer_coord,layer,tint;int flat;float flat_color[4];MPShadePlan plan;MPTextureLayer texture_layer;
+typedef struct{unsigned used_rgb,used_alpha,channels,texture,coord,layer_coord,layer,tint,overlay;int flat;float flat_color[4];MPShadePlan plan;MPTextureLayer texture_layer;
 #if defined(MP_CLAMPED_SHADE_TEST) || defined(MP_CLAMPED_SHADE)
     MPClampedPlan clamped;
 #endif
@@ -1251,7 +1266,7 @@ typedef struct{unsigned used_rgb,used_alpha,channels,texture,coord,layer_coord,l
 static void material_outputs(MaterialOutputs*o){
     memset(o,0,sizeof(*o));
     o->used_rgb=texture_used_rgb;o->used_alpha=texture_used_alpha;o->channels=raster_channels;o->texture=active_texture;o->coord=active_coord;
-    o->layer_coord=layer_coord;o->layer=layer_active;o->tint=tint_active;o->flat=flat_shading;memcpy(o->flat_color,flat_color,16);
+    o->overlay=material_overlay;o->layer_coord=layer_coord;o->layer=layer_active;o->tint=tint_active;o->flat=flat_shading;memcpy(o->flat_color,flat_color,16);
     memcpy(&o->plan,&shade_plan,sizeof(shade_plan));memcpy(&o->texture_layer,&texture_layer,sizeof(texture_layer));
 #if defined(MP_CLAMPED_SHADE_TEST) || defined(MP_CLAMPED_SHADE)
     o->clamped.valid=clamped_plan.valid;if(clamped_plan.valid)memcpy(&o->clamped,&clamped_plan,sizeof(clamped_plan));
@@ -1309,6 +1324,7 @@ void GXBegin(GXPrimitive type,GXVtxFmt fmt,u16 nverts)
     unsigned mask=!layered&&!shield&&!decal&&!points&&!lines&&!ind_count&&mp_mask_material(tev_configuration,num_stages)&&
         tev_configuration[0][0]<texgens;
     u32 measured=detail_begin(0);
+    material_overlay=0;overlay_stages=0; /* Set again by ordinary materials. */
     if(shield){layer_active=shield==MP_FRAGMENT_SHIELD_START;prepare_shield_material(shield);}
     else if(decal){layer_active=1;prepare_cursor_material();}
     else if(mask){tint_active=1;prepare_mask_material();}
