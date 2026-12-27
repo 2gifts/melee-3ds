@@ -171,11 +171,12 @@ static int stereo_init(void){
     mp_native_log("Stereo framebuffer ready: two 400x240 views, shared geometry\n");return 1;
 }
 static Vertex*vertices;static unsigned vertex_count,draw_count,render_vertex_count;
+static unsigned frame_draws; /* mp_native_frame_draws: read by the engine thread */
 static float(*layer_uv)[2];static int layer_attributes;
 #ifdef MP_SMOKE_TEST
 unsigned layered_draws;
 unsigned shield_draws[2];
-unsigned decal_draws;
+unsigned decal_draws,raster_decal_draws;
 unsigned mask_draws;
 #endif
 static u16*indices;static unsigned index_count;
@@ -1231,6 +1232,9 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     int two_uv=d.layer&&!mp_fragment_one_texture(layer.mode);
     if(two_uv){
         memcpy(&second,&layer,7*4);second.wrap_s=layer.wrap_s;second.wrap_t=layer.wrap_t;
+        /* A stage's decal is minified like the texture under it (bit 13:
+         * generated mip chain, see generated_levels). */
+        if(layer.mode==MP_FRAGMENT_RASTER_DECAL)second.wrap_t|=d.wrap_t&(1u<<13);
         t1=texture(&second);if(!t1)mp_native_panic("Layered material has no second texture");
         /* Eviction compacts the slot array. Pin by key and look up again after
          * the first texture loads, so a cached object pointer cannot go stale. */
@@ -1346,6 +1350,21 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
         raster_state.valid|=STATE_TEXENV;
 #ifdef MP_SMOKE_TEST
         ++decal_draws;
+#endif
+    }else if(d.layer&&layer.mode==MP_FRAGMENT_RASTER_DECAL){
+        /* 0: base texture x raster; alpha is the raster's. 1: rgb
+         * mix(previous, decal, decal alpha), with I4/I8 as above. */
+        for(unsigned i=0;i<3;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
+        C3D_TexEnv*env=C3D_GetTexEnv(0);
+        C3D_TexEnvSrc(env,C3D_RGB,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);C3D_TexEnvFunc(env,C3D_RGB,GPU_MODULATE);
+        C3D_TexEnvSrc(env,C3D_Alpha,GPU_PRIMARY_COLOR,0,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_REPLACE);
+        env=C3D_GetTexEnv(1);
+        C3D_TexEnvSrc(env,C3D_RGB,GPU_TEXTURE1,GPU_PREVIOUS,GPU_TEXTURE1);C3D_TexEnvFunc(env,C3D_RGB,GPU_INTERPOLATE);
+        C3D_TexEnvOpRgb(env,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_COLOR,layer.format==0||layer.format==1?GPU_TEVOP_RGB_SRC_R:GPU_TEVOP_RGB_SRC_ALPHA);
+        C3D_TexEnvSrc(env,C3D_Alpha,GPU_PREVIOUS,0,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_REPLACE);
+        raster_state.valid|=STATE_TEXENV;
+#ifdef MP_SMOKE_TEST
+        ++raster_decal_draws;
 #endif
     }else if(d.layer&&layer.mode==MP_FRAGMENT_MASK){
         /* 0: texture x constant; alpha 2 x mix(primary, constant, texture
@@ -1550,6 +1569,7 @@ void mp_renderer_end(void){if(frame_pending)renderer_begin();if(!frame_active)re
     }
 #endif
     if(stereo_active){eye_output[0]->used=true;eye_output[1]->used=true;}
+    __atomic_store_n(&frame_draws,stereo_active?draw_count:draw_count*5/3,__ATOMIC_RELAXED);
 #ifdef MP_GPU_PROBE
     gpu_probe_frame_end(draw_count,render_vertex_count);
 #endif
@@ -1706,6 +1726,10 @@ static int gpu_efb_copy(const u32*q){
             (u32*)((u8*)efb_capture.data+row0*256*8*4),GX_BUFFER_DIM(240*8*4/16,16*8*4/16),(row1-row0)*240*8*4,8);
     }
     raster_state_invalidate();C3D_FrameDrawOn(slot->target);C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
+    /* A picture averages the pixels each of its texels covers: sample between
+     * them, linearly. Other copies take the pixel GX would. */
+    unsigned picture=(q[14]&4)!=0;float centre=picture?0.f:.5f;
+    C3D_TexSetFilter(&efb_capture,picture?GPU_LINEAR:GPU_NEAREST,picture?GPU_LINEAR:GPU_NEAREST);
     bind_program(0);C3D_CullFace(GPU_CULL_NONE);C3D_TexBind(0,&efb_capture);
     for(int i=0;i<6;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
     C3D_TexEnv*env=C3D_GetTexEnv(0);C3D_TexEnvSrc(env,C3D_Both,GPU_TEXTURE0,0,0);C3D_TexEnvFunc(env,C3D_Both,GPU_REPLACE);
@@ -1723,8 +1747,8 @@ static int gpu_efb_copy(const u32*q){
             float x=xy[corner[i]][0],y=xy[corner[i]][1];v->p[0]=2*x/pw-1;v->p[1]=1-2*y/ph;v->p[2]=-.5f;v->p[3]=1;v->n[3]=-1;
             for(int j=0;j<4;++j)v->c[j]=1;
             if(b[0]>=ew)x=ew-.5f;if(b[1]>=eh)y=eh-.5f;
-            v->t[0]=(240-(q[2]+(y-.5f)*q[4]/eh)*.5f-.0001f)/256.f;
-            v->t[1]=1-((400-rw)*.5f+(q[1]+(x-.5f)*q[3]/ew)*(rw/640.f))/512.f-.000001f;
+            v->t[0]=(240-(q[2]+(y-centre)*q[4]/eh)*.5f-.0001f)/256.f;
+            v->t[1]=1-((400-rw)*.5f+(q[1]+(x-centre)*q[3]/ew)*(rw/640.f))/512.f-.000001f;
         }
     }
     vertex_base(0);C3D_DrawArrays(GPU_TRIANGLES,vertex_count,count);vertex_count+=count;render_vertex_count+=count;++draw_count;
@@ -1893,6 +1917,9 @@ clear:
     }
 }
 void mp_renderer_counts(unsigned*v,unsigned*d){*v=render_vertex_count;*d=draw_count;}
+/* The last finished frame's draws, from any thread, without waiting for the
+ * worker. Measured on a New 3DS, 2D slows down at 3/5 of 3D's draws. */
+unsigned mp_native_frame_draws(void){return __atomic_load_n(&frame_draws,__ATOMIC_RELAXED);}
 /* Pause pictures (pause_shot.c): one eye of the last frame drawn in 3D, as
  * 400x240 RGBA8 readback words (efb_rgb565.h's layout) in linear memory.
  * Call between frames, inside FrameBegin/FrameEnd; 0 if it was not 3D.

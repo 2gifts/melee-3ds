@@ -21,6 +21,7 @@ extern int mp_be_memcmp_block(const void*,const void*,size_t);
 #include "cursor_material.h"
 #include "mask_material.h"
 #include "overlay_material.h"
+#include "decal_material.h"
 #include "stereo_config.h"
 #include "draw_flags.h"
 /* Every GX entry point below is the replay implementation (gxr_<name>).
@@ -590,8 +591,9 @@ void GXSetTexCopySrc(u16 x,u16 y,u16 w,u16 h){tex_copy.src[0]=x;tex_copy.src[1]=
 void GXSetTexCopyDst(u16 w,u16 h,GXTexFmt fmt,GXBool mip){tex_copy.width=w;tex_copy.height=h;tex_copy.format=fmt;tex_copy.mip=mip;}
 static void flush(void);
 void GXCopyDisp(void*dest,GXBool clear){flush();/* Native render target is presented by the retrace adapter. */}
-/* How the next texture copies are consumed (MP_COPY_*): set around the few
- * callers whose destination is read by the CPU or composited by coverage. */
+/* How the next texture copies are consumed: set around the few callers whose
+ * destination is read by the CPU (1), composited by coverage (2) or drawn in
+ * the scene as a picture of it (4). */
 static u32 copy_mode;
 void mp_gx_copy_mode(u32 mode){copy_mode=mode;}
 static void copy_texture(void*dest,GXBool clear,unsigned texture_only){
@@ -600,11 +602,14 @@ static void copy_texture(void*dest,GXBool clear,unsigned texture_only){
     /* [13] consumer: 0 texture (GPU-resident when possible), 1 texture this
      * frame, 2 clear only, 4 CPU readback. [14] bit 0: the EFB has alpha
      * (otherwise copies read alpha as 255); bit 1: alpha is the coverage of
-     * geometry drawn since the region's last depth clear. [15] display width
+     * geometry drawn since the region's last depth clear; bit 2: a picture,
+     * averaged when it is reduced. [15] display width
      * of the issuing camera: how its GX columns map onto the screen. */
+    /* A picture keeps the original's 4:3 view, which the game computes its
+     * rectangle in: the middle 320 columns of the widened screen. */
     u32 request[]={(u32)dest,tex_copy.src[0],tex_copy.src[1],tex_copy.src[2],tex_copy.src[3],tex_copy.width,tex_copy.height,tex_copy.format,clear,
         (copy.color.r<<24)|(copy.color.g<<16)|(copy.color.b<<8)|copy.color.a,copy.depth,(color_update?7:0)|(alpha_update?8:0),draw.depth_write,
-        texture_only?texture_only:(copy_mode&1)?4:0,(pixel_format==GX_PF_RGBA6_Z24?1:0)|((copy_mode&2)?2:0),draw.screen_width};
+        texture_only?texture_only:(copy_mode&1)?4:0,(pixel_format==GX_PF_RGBA6_Z24?1:0)|((copy_mode&2)?2:0)|(copy_mode&4),(copy_mode&4)?320:draw.screen_width};
     mp_platform_efb_copy(request);profile_copy+=mp_platform_ticks()-profile_start;
 }
 GXDrawDoneCallback GXSetDrawDoneCallback(GXDrawDoneCallback cb){GXDrawDoneCallback old=done_callback;done_callback=cb;return old;}
@@ -729,6 +734,12 @@ void mp_gx_texture_mips(unsigned enable){flush();texture_mips=enable;}
 unsigned mp_gx_left_capture(unsigned enabled){flush();unsigned old=left_capture;left_capture=!!enabled;return old;}
 static float konst(unsigned sel,unsigned component){if(sel<8)return(8-sel)/8.f;if(sel>=12&&sel<16)return((u8*)&konst_color[sel-12])[component]/255.f;if(sel>=16&&sel<32)return((u8*)&konst_color[sel&3])[(sel-16)/4]/255.f;return 0;}
 static void raster_color(float*,GXColor,const float*,const float*,unsigned);
+/* The primary colour is the ordinary raster colour, unlit or lit. */
+static void prepare_raster_primary(void){
+    if(flat_shading){float zero[3]={0};raster_color(flat_color,material[0],zero,zero,0);}
+    else {memset(&shade_plan,0,sizeof(shade_plan));shade_plan.valid=1;
+        for(unsigned j=0;j<4;++j){shade_plan.out[j].valid=1;if(j==3)shade_plan.out[j].a=1;else shade_plan.out[j].x=1;}}
+}
 static void prepare_layered_material(void){
     u32*s=tev_configuration[2];GXTexObj*t=&textures[s[1]];GXTlutObj*p=&palettes[t->dummy[4]&31];
     texture_layer=(MPTextureLayer){t->dummy[0],t->dummy[1]>>16,t->dummy[1]&65535,t->dummy[2],
@@ -738,9 +749,7 @@ static void prepare_layered_material(void){
     texture_layer.blend=(u32)(konst(tev_configuration[1][23],0)*255.f+.5f);
     /* Preserve the ordinary lit raster color; textures and clamps are now
      * evaluated in the fragment combiner with their independent coordinates. */
-    if(flat_shading){float zero[3]={0};raster_color(flat_color,material[0],zero,zero,0);}
-    else {memset(&shade_plan,0,sizeof(shade_plan));shade_plan.valid=1;
-        for(unsigned j=0;j<4;++j){shade_plan.out[j].valid=1;if(j==3)shade_plan.out[j].a=1;else shade_plan.out[j].x=1;}}
+    prepare_raster_primary();
 }
 static void prepare_shield_material(unsigned mode){
     memset(&texture_layer,0,sizeof(texture_layer));
@@ -773,6 +782,16 @@ static void prepare_cursor_material(void){
     texture_layer.tint=mp_cursor_constant(tev_configuration,(const unsigned char(*)[4])tev_color,(const unsigned char(*)[4])konst_color);
     active_texture=tev_configuration[0][1];active_coord=tev_configuration[0][0];layer_coord=s[0];
     flat_shading=1;for(unsigned j=0;j<4;++j)flat_color[j]=((texture_layer.tint>>(8*j))&255)/255.f;
+}
+/* As the cursor's, with the raster colour in place of its constant. */
+static void prepare_decal_material(void){
+    u32*s=tev_configuration[1];GXTexObj*t=&textures[s[1]];GXTlutObj*p=&palettes[t->dummy[4]&31];
+    texture_layer=(MPTextureLayer){t->dummy[0],t->dummy[1]>>16,t->dummy[1]&65535,t->dummy[2],
+        p->dummy[0],p->dummy[1],p->dummy[2],t->dummy[3]>>16,(t->dummy[3]>>8)&255,(u32)batch_layer_uv};
+    if(texture_layer.format<GX_TF_C4||texture_layer.format>GX_TF_C14X2)texture_layer.palette=texture_layer.palette_format=texture_layer.palette_count=0;
+    texture_layer.mode=MP_FRAGMENT_RASTER_DECAL;
+    active_texture=tev_configuration[0][1];active_coord=tev_configuration[0][0];layer_coord=s[0];
+    prepare_raster_primary();
 }
 /* One texture and one coordinate, like the held shield: constants only, so
  * the primary colour is flat and cached geometry still applies. */
@@ -1367,13 +1386,16 @@ void GXBegin(GXPrimitive type,GXVtxFmt fmt,u16 nverts)
         tev_configuration[0][0]<texgens&&tev_configuration[1][0]<texgens;
     unsigned mask=!layered&&!shield&&!decal&&!points&&!lines&&!ind_count&&mp_mask_material(tev_configuration,num_stages)&&
         tev_configuration[0][0]<texgens;
+    unsigned raster_decal=!layered&&!shield&&!decal&&!mask&&!points&&!lines&&!ind_count&&mp_decal_material(tev_configuration,num_stages)&&
+        tev_configuration[0][0]<texgens&&tev_configuration[1][0]<texgens;
     u32 measured=detail_begin(0);
     overlay_reset(); /* Set again by ordinary materials. */
     if(shield){layer_active=shield==MP_FRAGMENT_SHIELD_START;prepare_shield_material(shield);}
     else if(decal){layer_active=1;prepare_cursor_material();}
     else if(mask){tint_active=1;prepare_mask_material();}
+    else if(raster_decal){layer_active=1;prepare_decal_material();}
     else if(layer_active)prepare_layered_material();else prepare_material();detail_end(0,measured);
-    material_save(kind,layered||shield||decal||mask,selected>=0||layered||shield||decal||mask,layered||shield==MP_FRAGMENT_SHIELD_START||decal);++material_fast_misses;
+    material_save(kind,layered||shield||decal||mask||raster_decal,selected>=0||layered||shield||decal||mask||raster_decal,layered||shield==MP_FRAGMENT_SHIELD_START||decal||raster_decal);++material_fast_misses;
     if(validating)material_validate(&expected);
     }
     /* Layered, shield, decal and mask materials keep their GPU combiner path. */

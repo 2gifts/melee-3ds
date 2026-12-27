@@ -10,6 +10,8 @@ volatile unsigned mp_performance_skip_reflection=1;
 /* All stages: omit the extra fighter render and per-surface projected
  * shadow setup. Lighting and the visible fighters still render normally. */
 volatile unsigned mp_performance_no_shadows=1;
+/* The Start pause, and Camera Mode's while it takes a picture. */
+int mp_performance_match_paused(void){return gm_GetDbPauseFlag(1)||gm_GetDbPauseFlag(3);}
 /* Fighters use their low-poly models only while a match runs. In the
  * Start pause nothing moves, so the full models cost no gameplay frames;
  * likewise while Camera Mode takes and saves a picture, so the picture
@@ -29,5 +31,5 @@ int mp_performance_fighter_low_poly(int slot){
         }
         return 1;
     }
-    return !gm_GetDbPauseFlag(1)&&!gm_GetDbPauseFlag(3);
+    return !mp_performance_match_paused();
 }

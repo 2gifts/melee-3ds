@@ -351,27 +351,63 @@ extern ToyAnimState Toy_804A2AA8;
         out=ROOT/'build/overlays'/source.name;out.parent.mkdir(parents=True,exist_ok=True)
         out.write_text(changed,encoding='utf-8');return out
     if source.name=='grpstadium.c':
-        # Pokemon Stadium's big screen shows EFB copies of the frame. Keep the
-        # 250x160 text window (rendered and copied every frame). Skip the two
-        # live views, a 640x406 full-screen capture and a 124x80 player
-        # close-up, which each need a GPU sync and a CPU readback here; during
-        # those modes the screen shows its image preloaded from the archive.
+        # Pokemon Stadium's big screen shows EFB copies of the frame: a 250x160
+        # text window (rendered and copied every frame) and two live views, the
+        # whole stage and a player close-up. The live views go through
+        # port/engine/stadium_screen.c, which keeps their cost down.
         changed=source.read_text(encoding='utf-8')
-        for old,new in (('        lb_800122C8(&copy->desc, 0, 36, 0);\n','        /* Live view disabled (native performance). */\n'),
-                        ('        lb_800122C8(&new_var->desc, new_var->x1A, new_var->x1C, 0);\n','        /* Live view disabled (native performance). */\n')):
+        for old,new in (('        lb_800122C8(&copy->desc, 0, 36, 0);\n','        mp_stadium_screen_capture(&copy->desc, 0, 36, 0x280, 0x196, mp_stadium_transforming());\n'),
+                        ('        lb_800122C8(&new_var->desc, new_var->x1A, new_var->x1C, 0);\n','        mp_stadium_screen_capture(&new_var->desc, new_var->x1A, new_var->x1C, 0x7C, 0x50, mp_stadium_transforming());\n')):
             assert changed.count(old)==1,(source.name,old)
             changed=changed.replace(old,new)
         # Without captures the live view images (7: whole stage, 8: player
-        # close-up) are uninitialized preload memory. The screen shows its
-        # text/Pokemon display instead; training, which only uses the live
-        # view, keeps the idle screen. The chooser still rotates normally.
+        # close-up) are uninitialized preload memory. So a view is only shown
+        # once this turn of it has been captured, and only the view on the
+        # screen is captured. The game still picks the modes and their times.
         old='''    gp->u.display.xEA = gp->u.display.xE4;
     gp->u.display.xE4 = arg1;'''
         assert changed.count(old)==1,source.name
-        changed=changed.replace(old,'''    if (arg1 == 7 || arg1 == 8) {
-        arg1 = gm_8018841C() ? 0 : 1;
+        changed=changed.replace(old,old+'\n    mp_stadium_screen_change();')
+        for old,new in (
+            ('if (gp->u.display.xD8 != NULL) {','if (gp->u.display.xD8 != NULL && mp_stadium_screen_captured()) {'),
+            ('if (gp->u.display.xDC != NULL) {','if (gp->u.display.xDC != NULL && mp_stadium_screen_captured()) {'),
+            ('    if (!wrapper->flag) {','    if (mp_stadium_screen_mode() == 7 && mp_stadium_screen_due(wrapper->flag)) {'),
+            ('    if (!new_var->flag) {','    if (mp_stadium_screen_mode() == 8 && mp_stadium_screen_due(new_var->flag)) {'),
+            # Half of what the 3DS renders of the 640x406 it shows.
+            ('    lb_800121FC(&wrapper->desc, 0x280, 0x196, 4, 0x7D3);\n','    lb_800121FC(&wrapper->desc, 0x280, 0x196, 4, 0x7D3);\n    mp_stadium_screen_image(&wrapper->desc, 160, 102);\n'),
+            ('    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n','    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n    mp_stadium_screen_image(&wrapper->desc, 0x7C, 0x50);\n'),
+            # The text window: nothing shows it during a live view.
+            ('''    cobj = GET_COBJ(gobj);
+    wrapper = GET_WRAPPER(gobj);
+    if (HSD_CObjSetCurrent(cobj) != 0) {''','''    mp_stadium_screen_frame(GET_COBJ(Camera_80030A50()), mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
+    if (mp_stadium_screen_captured()) {
+        return;
     }
-'''+old)
+    cobj = GET_COBJ(gobj);
+    wrapper = GET_WRAPPER(gobj);
+    if (HSD_CObjSetCurrent(cobj) != 0) {'''),
+            ('static struct grPStadium_YakumonoParam {','''extern void mp_stadium_screen_change(void);
+extern int mp_stadium_screen_captured(void);
+extern int mp_stadium_screen_due(int);
+extern void mp_stadium_screen_frame(HSD_CObj*, int);
+extern HSD_GObj* Camera_80030A50(void);
+extern void mp_stadium_screen_image(HSD_ImageDesc*, int, int);
+extern void mp_stadium_screen_capture(HSD_ImageDesc*, int, int, int, int, int);
+static int mp_stadium_screen_mode(void)
+{
+    HSD_GObj* gobj = Ground_GetMapGObj(PsType_Display);
+    return gobj != NULL ? GET_GROUND(gobj)->u.display.xE4 : -1;
+}
+/* From the start of the terrain's load until the old terrain is gone. */
+static int mp_stadium_transforming(void)
+{
+    HSD_GObj* gobj = Ground_GetMapGObj(2);
+    return gobj != NULL && GET_GROUND(gobj)->u.stadium.xDC != 0;
+}
+
+static struct grPStadium_YakumonoParam {''')):
+            assert changed.count(old)==1,(source.name,old)
+            changed=changed.replace(old,new)
         out=ROOT/'build/overlays'/source.name;out.parent.mkdir(parents=True,exist_ok=True)
         out.write_text(changed,encoding='utf-8');return out
     if source.name=='granime.c':
