@@ -46,8 +46,8 @@ _Static_assert(GPU_LOGICOP_SET==4&&GPU_LOGICOP_AND_INVERTED==13&&GPU_LOGICOP_OR_
 
 typedef struct{float p[4],c[4],t[2],n[4];} Vertex;
 _Static_assert(sizeof(Vertex)==sizeof(MPGPUVertex),"GPU vertex wire layout");
-typedef struct{u32 image,w,h,format,palette,palfmt,palcount,depth,write,func,blend,src,dst,cull,alpha,color_mask,texture_rgb,texture_alpha,wrap_s,wrap_t,gpu,indices,index_count,geometry_id,scissor[4],points,point_size,point_offset,screen_width,layer,overlay;float convergence;} Draw;
-_Static_assert(sizeof(Draw)==35*4,"GX draw bridge layout");
+typedef struct{u32 image,w,h,format,palette,palfmt,palcount,depth,write,func,blend,src,dst,cull,alpha,color_mask,texture_rgb,texture_alpha,wrap_s,wrap_t,gpu,indices,index_count,geometry_id,scissor[4],points,point_size,point_offset,screen_width,layer,overlay,light;float convergence;} Draw;
+_Static_assert(sizeof(Draw)==36*4,"GX draw bridge layout");
 _Static_assert(__builtin_offsetof(Draw,gpu)==20*4 && __builtin_offsetof(Draw,indices)==21*4 &&
     __builtin_offsetof(Draw,index_count)==22*4 && __builtin_offsetof(Draw,geometry_id)==23*4 &&
     __builtin_offsetof(Draw,layer)==32*4,"Owned draw pointer offsets");
@@ -396,7 +396,7 @@ unsigned shader_boolean_checks,shader_boolean_routes[3];
  * value is unchanged. Retain normal-draw state across adjacent batches.
  * Copies and frame-target changes invalidate it before the next draw. */
 enum {STATE_CULL=1,STATE_SCISSOR=2,STATE_TEXENV=4,STATE_DEPTH=8,STATE_BLEND=16,STATE_ALPHA=32};
-static struct {unsigned valid,cull,clip[4],texenv,depth,blend,src,dst,alpha,overlay;} raster_state;
+static struct {unsigned valid,cull,clip[4],texenv,depth,blend,src,dst,alpha,overlay,light;} raster_state;
 #ifdef MP_SMOKE_TEST
 static volatile unsigned raster_state_disable;
 unsigned raster_state_hits,raster_state_updates;
@@ -1328,7 +1328,7 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     static unsigned sampled;
     if(sampled++<5){char text[200];const Vertex*v=submitted;snprintf(text,sizeof(text),"GX draw texture=%08lx fmt=%lu %lux%lu rgba=%.2f %.2f %.2f %.2f uv=%.2f %.2f\n",(unsigned long)d.image,(unsigned long)d.format,(unsigned long)d.w,(unsigned long)d.h,v->c[0],v->c[1],v->c[2],v->c[3],v->t[0],v->t[1]);mp_native_log(text);}
     unsigned env_key=d.layer?8:t?!!d.texture_rgb|(!!d.texture_alpha<<1)|((!!d.texture_alpha&&(d.format==0||d.format==1))<<2):0;
-    if(!d.layer&&d.overlay)env_key|=16;
+    if(!d.layer)env_key|=(d.overlay?16:0)|(d.light?32:0);
     if(d.layer&&layer.mode==MP_FRAGMENT_DECAL){
         /* 0: base texture x constant. 1: mix(previous, label, label alpha).
          * I4/I8 have no alpha channel here; GX reads their intensity. */
@@ -1400,15 +1400,23 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
 #ifdef MP_SMOKE_TEST
         ++layered_draws;
 #endif
-    }else if(state_needed(STATE_TEXENV,env_key!=raster_state.texenv||((env_key&16)&&d.overlay!=raster_state.overlay))){
-        if(raster_state.texenv&(8|16)){C3D_TexEnvInit(C3D_GetTexEnv(1));C3D_TexEnvInit(C3D_GetTexEnv(2));}
+    }else if(state_needed(STATE_TEXENV,env_key!=raster_state.texenv||((env_key&16)&&d.overlay!=raster_state.overlay)||((env_key&32)&&d.light!=raster_state.light))){
+        if(raster_state.texenv&(8|16|32)){C3D_TexEnvInit(C3D_GetTexEnv(1));C3D_TexEnvInit(C3D_GetTexEnv(2));}
         C3D_TexEnv*env=C3D_GetTexEnv(0);C3D_TexEnvInit(env);
         C3D_TexEnvSrc(env,C3D_Both,GPU_PRIMARY_COLOR,0,0);C3D_TexEnvFunc(env,C3D_Both,GPU_REPLACE);
         if(env_key&1){C3D_TexEnvSrc(env,C3D_RGB,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);C3D_TexEnvFunc(env,C3D_RGB,GPU_MODULATE);}
         if(env_key&2){C3D_TexEnvSrc(env,C3D_Alpha,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_MODULATE);}
         if(env_key&4)C3D_TexEnvOpAlpha(env,GPU_TEVOP_A_SRC_R,GPU_TEVOP_A_SRC_ALPHA,0);
+        unsigned stage=1;
+        if(env_key&32){ /* previous + light * primary alpha, alpha unchanged. */
+            env=C3D_GetTexEnv(stage++);C3D_TexEnvInit(env);
+            C3D_TexEnvSrc(env,C3D_RGB,GPU_CONSTANT,GPU_PRIMARY_COLOR,GPU_PREVIOUS);C3D_TexEnvFunc(env,C3D_RGB,GPU_MULTIPLY_ADD);
+            C3D_TexEnvOpRgb(env,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_ALPHA,GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_TexEnvSrc(env,C3D_Alpha,GPU_PREVIOUS,0,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_REPLACE);
+            C3D_TexEnvColor(env,d.light);raster_state.light=d.light;
+        }
         if(env_key&16){ /* mix(previous, overlay.rgb, overlay.a), alpha unchanged. */
-            env=C3D_GetTexEnv(1);C3D_TexEnvInit(env);
+            env=C3D_GetTexEnv(stage);C3D_TexEnvInit(env);
             C3D_TexEnvSrc(env,C3D_RGB,GPU_CONSTANT,GPU_PREVIOUS,GPU_CONSTANT);C3D_TexEnvFunc(env,C3D_RGB,GPU_INTERPOLATE);
             C3D_TexEnvOpRgb(env,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_ALPHA);
             C3D_TexEnvSrc(env,C3D_Alpha,GPU_PREVIOUS,0,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_REPLACE);

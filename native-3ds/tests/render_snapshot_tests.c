@@ -8,7 +8,7 @@ static Source source[8];
 static unsigned char vertices[4*sizeof(MPGPUVertex)],saved_vertices[sizeof(vertices)];
 static unsigned char saved_image[128];
 static unsigned char saved_sources[8][sizeof(MPGPUUniforms)];
-static uint32_t descriptor[34];
+static uint32_t descriptor[MP_DRAW_WORDS];
 static void put(void *destination,unsigned word,unsigned value) {
     unsigned char *p=(unsigned char*)destination+word*4;
     p[0]=value>>24; p[1]=value>>16; p[2]=value>>8; p[3]=value;

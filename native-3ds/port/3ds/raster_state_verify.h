@@ -24,6 +24,9 @@ static void verify_raster_state(void){
             d.blend=(cell&3)|(((cell/4)&15)<<8)|(1<<16);d.src=(cell/2)&7;d.dst=(cell/3)&7;
             d.cull=(cell/5)%4;d.color_mask=cell%7==0?GPU_WRITE_RED|GPU_WRITE_BLUE:GPU_WRITE_COLOR;
             d.texture_rgb=cell&1;d.texture_alpha=(cell>>1)&1;d.wrap_s=cell%3;d.wrap_t=(cell/3)%3;
+            /* Runs of equal, changed and absent post-texture colours. */
+            if((cell/2)%3)d.overlay=0x60204080u+((cell/4)%3)*0x20301000u;
+            if((cell/3)%3==1)d.light=0x103050u+((cell/6)%2)*0x402010u;
             static const unsigned alpha[]={7|(7<<13),4|(110<<3)|(7<<13),
                 4|(64<<3)|(1<<13)|(192<<16),4|(64<<3)|(2<<11)|(1<<13)|(192<<16)};
             d.alpha=alpha[(cell/7)%4];d.indices=(u32)ix;d.index_count=6;
