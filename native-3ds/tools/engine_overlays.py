@@ -360,6 +360,17 @@ extern ToyAnimState Toy_804A2AA8;
                         ('        lb_800122C8(&new_var->desc, new_var->x1A, new_var->x1C, 0);\n','        mp_stadium_screen_capture(&new_var->desc, new_var->x1A, new_var->x1C, 0x7C, 0x50, mp_stadium_transforming());\n')):
             assert changed.count(old)==1,(source.name,old)
             changed=changed.replace(old,new)
+        # The next terrain is known and its archive loaded: list its textures
+        # for the renderer (port/engine/stage_textures.c).
+        old='''    case 2:
+        temp_r31->u.display.xD8 = NULL;
+'''
+        assert changed.count(old)==1,source.name
+        changed=changed.replace(old,old+'''        {
+            extern void mp_stage_textures_warm(int);
+            mp_stage_textures_warm(temp_r31->u.stadium.xDE);
+        }
+''')
         # Without captures the live view images (7: whole stage, 8: player
         # close-up) are uninitialized preload memory. So a view is only shown
         # once this turn of it has been captured, and only the view on the
@@ -378,16 +389,20 @@ extern ToyAnimState Toy_804A2AA8;
             ('    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n','    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n    mp_stadium_screen_image(&wrapper->desc, 0x7C, 0x50);\n'),
             # Fewer draws for the models (port/engine/stadium_models.c). State 5
             # raises the new terrain (xE8) while the old one (xE4) still stands.
-            ('            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n','            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n        mp_stadium_model_created(id, GET_JOBJ(gobj));\n'),
+            ('            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n','            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n        mp_stadium_model_created(id, GET_JOBJ(gobj));\n        if (id == 2) {\n            mp_stadium_change_begin();\n        }\n'),
+            # Flat terrains are drawn as pictures (port/engine/stadium_change.c).
+            ('GObj_SetupGXLink(gobj, grDisplay_801C5DB0, 3, 0);','GObj_SetupGXLink(gobj, mp_stadium_change_display, 3, 0);'),
             ('        grStadium_801D4548(gobj);\n','''        grStadium_801D4548(gobj);
         if (gp->u.stadium.xDC == 5 && gp->u.stadium.xE4 != NULL && gp->u.stadium.xE8 != NULL) {
             mp_stadium_models_change(GET_JOBJ(gp->u.stadium.xE4), GET_JOBJ(gp->u.stadium.xE8), gp->u.stadium.xD8 * 2 >= yakumono_param->x14);
         }
+        mp_stadium_change_step(gp->u.stadium.xDC, gp->u.stadium.xE0, gp->u.stadium.xDE, gp->u.stadium.xD8, (HSD_GObj*) gp->u.stadium.xE4);
 '''),
             # The text window: not every frame, and not under a live view.
             ('''    cobj = GET_COBJ(gobj);
     wrapper = GET_WRAPPER(gobj);
-    if (HSD_CObjSetCurrent(cobj) != 0) {''','''    mp_stadium_screen_frame(mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
+    if (HSD_CObjSetCurrent(cobj) != 0) {''','''    mp_stadium_change_frame();
+    mp_stadium_screen_frame(mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
     if (!mp_stadium_screen_text_due()) {
         return;
     }
@@ -399,6 +414,10 @@ extern int mp_stadium_screen_captured(void);
 extern int mp_stadium_screen_text_due(void);
 extern void mp_stadium_model_created(int, HSD_JObj*);
 extern void mp_stadium_models_change(HSD_JObj*, HSD_JObj*, int);
+extern void mp_stadium_change_begin(void);
+extern void mp_stadium_change_step(int, int, int, int, HSD_GObj*);
+extern void mp_stadium_change_frame(void);
+extern void mp_stadium_change_display(HSD_GObj*, int);
 extern int mp_stadium_screen_due(int);
 extern void mp_stadium_screen_frame(int);
 extern void mp_stadium_screen_image(HSD_ImageDesc*, int, int);
@@ -846,6 +865,10 @@ static void mp_stadium_screen_record(void)
     if source.name=='grdisplay.c':
         changed=changed.replace('((intptr_t) gp->x18 & ~0x7FFFFFFF) == 0', '(uintptr_t) gp->x18 < 0x02000000')
         changed='extern volatile unsigned mp_performance_no_shadows;\n'+changed
+        # A flat terrain's picture goes where its model would.
+        old='            HSD_StateInvalidate(-1);\n\n            if (gp->x10_flags.b5 != 0)'
+        assert changed.count(old)==1
+        changed=changed.replace(old,'            {\n                extern void mp_stadium_change_draw(HSD_GObj*, int);\n                mp_stadium_change_draw(gobj, code);\n            }\n'+old)
         changed=changed.replace('if (gp->x10_flags.b5 != 0)', 'if (gp->x10_flags.b5 != 0 && !mp_performance_no_shadows)')
         changed=changed.replace('for (fighter = HSD_GObjPLinkHead[HSD_GOBJ_PLINK_FIGHTER];', 'for (fighter = mp_performance_no_shadows ? NULL : HSD_GObjPLinkHead[HSD_GOBJ_PLINK_FIGHTER];')
     if source.name=='ftmaterial.c':

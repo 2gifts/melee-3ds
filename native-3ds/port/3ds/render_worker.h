@@ -18,6 +18,7 @@ const void *mp_render_worker_texture_source(unsigned address, unsigned bytes);
 #define mp_renderer_exit mp_renderer_impl_exit
 #define mp_native_efb_copy mp_renderer_impl_efb_copy
 #define mp_native_texture_dirty mp_renderer_impl_texture_dirty
+#define mp_native_texture_warm mp_renderer_impl_texture_warm
 #define mp_native_texture_invalidate mp_renderer_impl_texture_invalidate
 #define mp_native_frame_texture_visibility mp_renderer_impl_frame_texture_visibility
 #define mp_renderer_counts mp_renderer_impl_counts

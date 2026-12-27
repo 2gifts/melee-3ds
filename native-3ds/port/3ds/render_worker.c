@@ -66,6 +66,7 @@ extern void mp_renderer_impl_begin(void), mp_renderer_impl_end(void), mp_rendere
 extern void mp_renderer_impl_submit(const void*, unsigned, const void*);
 extern void mp_renderer_impl_efb_copy(const u32*);
 extern void mp_renderer_impl_texture_dirty(unsigned, unsigned, unsigned);
+extern void mp_renderer_impl_texture_warm(const u32*);
 extern void mp_renderer_impl_texture_invalidate(void), mp_renderer_impl_frame_texture_visibility(void);
 extern void mp_renderer_impl_counts(unsigned*, unsigned*);
 extern void mp_renderer_impl_benchmark_frame(unsigned);
@@ -356,6 +357,11 @@ void mp_native_texture_dirty(unsigned address, unsigned bytes, unsigned cpu_writ
     arena.sources=0;
     mp_source_cache_dirty(&source_cache,address,bytes,0);
     dispatch((RenderJob){.kind=JOB_DIRTY,.a=address,.b=bytes,.c=cpu_written},asynchronous());
+}
+/* Prepared from the engine's memory in the background, which a render thread
+ * drawing from snapshots must not read. Inline rendering has no snapshots. */
+void mp_native_texture_warm(const u32 *request) {
+    if(!worker) mp_renderer_impl_texture_warm(request);
 }
 void mp_native_texture_invalidate(void) {
     arena.sources=0;mp_source_cache_dirty(&source_cache,0,0,1);

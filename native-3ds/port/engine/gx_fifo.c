@@ -191,6 +191,13 @@ void mp_gx_cache_range(void*p,u32 n,u32 cpu_written){
     unsigned i=recent_flush_next++&7;recent_flush[i].lo=(u32)p;recent_flush[i].hi=(u32)p+n;recent_flush[i].frame=frames_recorded;
     u32*r=gx_fifo_begin(4);r[1]=(u32)p;r[2]=n;r[3]=cpu_written;gx_fifo_end(r,GXOP_DC_RANGE,4);
 }
+/* A texture that will be drawn soon (port/3ds/texture_warm.h). In command
+ * order, so it follows the disc read that brought the image. */
+void mp_gx_texture_warm(const u32 request[10]){
+    extern void mp_platform_texture_warm(const u32*);
+    if(!mp_gx_async){mp_platform_texture_warm(request);return;}
+    u32*r=gx_fifo_begin(11);memcpy(&r[1],request,40);gx_fifo_end(r,GXOP_TEXTURE_WARM,11);
+}
 void GXCallDisplayList(void*list,u32 nbytes){
     if(!mp_gx_async){gxr_GXCallDisplayList(list,nbytes);return;}
     if(nbytes<=INLINE_LIST_BYTES&&gx_recently_flushed((u32)list,nbytes)){
@@ -273,6 +280,7 @@ static void gx_replay(unsigned op,const u32*r){
     case GXOP_LEFT_CAPTURE:gxr_mp_gx_left_capture(r[1]);break;
     case GXOP_COPY_YSCALE:gxr_GXSetDispCopyYScale(gx_fifo_float(r[1]));break;
     case GXOP_SHOT:{extern void mp_platform_shot_mark(void);mp_platform_shot_mark();break;}
+    case GXOP_TEXTURE_WARM:{extern void mp_platform_texture_warm(const u32*);mp_platform_texture_warm(r+1);break;}
     default:gx_replay_generated(op,r);
     }
 }
