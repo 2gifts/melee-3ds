@@ -10,7 +10,7 @@ typedef struct {
     unsigned wrap_s,wrap_t,uv,tint,blend,alpha;
     unsigned mode,base;
 } MPTextureLayer;
-enum {MP_FRAGMENT_SUBTRACT,MP_FRAGMENT_SHIELD_START,MP_FRAGMENT_TINT,MP_FRAGMENT_DECAL,MP_FRAGMENT_MASK};
+enum {MP_FRAGMENT_SUBTRACT,MP_FRAGMENT_SHIELD_START,MP_FRAGMENT_TINT,MP_FRAGMENT_DECAL,MP_FRAGMENT_MASK,MP_FRAGMENT_RASTER_DECAL};
 /* The other modes sample a second texture with its own coordinates. */
 static inline int mp_fragment_one_texture(unsigned mode){return mode==MP_FRAGMENT_TINT||mode==MP_FRAGMENT_MASK;}
 _Static_assert(sizeof(MPTextureLayer)==15*4,"Fragment material bridge layout");

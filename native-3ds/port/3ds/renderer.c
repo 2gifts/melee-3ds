@@ -171,11 +171,12 @@ static int stereo_init(void){
     mp_native_log("Stereo framebuffer ready: two 400x240 views, shared geometry\n");return 1;
 }
 static Vertex*vertices;static unsigned vertex_count,draw_count,render_vertex_count;
+static unsigned frame_draws; /* mp_native_frame_draws: read by the engine thread */
 static float(*layer_uv)[2];static int layer_attributes;
 #ifdef MP_SMOKE_TEST
 unsigned layered_draws;
 unsigned shield_draws[2];
-unsigned decal_draws;
+unsigned decal_draws,raster_decal_draws;
 unsigned mask_draws;
 #endif
 static u16*indices;static unsigned index_count;
@@ -823,6 +824,7 @@ static void texture_barrier(void){
     flush_dynamic();bool used=target->used;target->used=false;C3D_FrameEnd(0);MP_AUDIO_TRACE(2,C3D_FrameBegin(0));target->used=used;
     for(unsigned i=0;i<texture_count;++i)textures[i].frame=0;++texture_barriers;
 }
+static void texture_warm_dirty(unsigned changed,unsigned bytes);
 static u32 texture_hash(const Draw*d){
     unsigned size=mp_texture_source_bytes(d->format,d->w,d->h);
 #ifdef MP_SMOKE_TEST
@@ -835,6 +837,7 @@ static u32 texture_hash(const Draw*d){
 }
 void mp_native_texture_dirty(unsigned changed,unsigned bytes,unsigned cpu_written){
     if(!bytes)return;
+    texture_warm_dirty(changed,bytes);
 #ifdef MP_SMOKE_TEST
     if(framebuffer_range_disable)return;
     ++texture_dirty_calls;
@@ -925,9 +928,14 @@ static uint32_t texel_load(const void*data,unsigned index,unsigned format){
     else return ((const uint32_t*)data)[index];
     return (r<<24)|(g<<16)|(b<<8)|a;
 }
-static void texture_generate_levels(C3D_Tex*tex,const uint32_t*base,unsigned w,unsigned h,unsigned levels,unsigned format,unsigned clamp_s,unsigned clamp_t){
-    static uint32_t*work;static unsigned capacity;unsigned need=w*h/4+w*h/16;
+/* Scratch for texture_generate_levels: two levels, used in turn. */
+#define MIP_WORK_TEXELS(w,h) ((w)*(h)/4+(w)*(h)/16)
+static uint32_t*texture_mip_scratch(unsigned need){
+    static uint32_t*work;static unsigned capacity;
     if(need>capacity){free(work);work=malloc(need*4);capacity=work?need:0;if(!work)mp_native_panic("Mip generation allocation failed");}
+    return work;
+}
+static void texture_generate_levels(C3D_Tex*tex,const uint32_t*base,unsigned w,unsigned h,unsigned levels,unsigned format,unsigned clamp_s,unsigned clamp_t,uint32_t*work){
     unsigned weighted=format==GPU_RGBA8||format==GPU_RGBA5551||format==GPU_LA8||format==GPU_LA4;
     /* Clamped sampling stretches a texture's outermost texels. Decals rely
      * on a transparent border there (Whispy Woods' and Bob-ombs' eyes are
@@ -968,6 +976,47 @@ static void texture_generate_levels(C3D_Tex*tex,const uint32_t*base,unsigned w,u
         else{memset(level,0,size);for(unsigned k=0;k<n;++k)mp_texture_store(level,k,format,dst[k]);}
         src=dst;sw=dw;
     }
+}
+/* Enter the texture allocated in the next free slot into the cache. */
+static void texture_register(Texture*t,const Draw*d,unsigned levels,unsigned hash,unsigned source_bytes){
+    ++texture_count;++texture_uploads;texture_bytes+=texture_total_bytes(&t->tex);
+    t->image=d->image;t->palette=d->palette;t->format=d->format;t->palfmt=d->palfmt;t->palcount=d->palcount;t->w=d->w;t->h=d->h;t->uw=d->w;t->vh=d->h;t->levels=levels;t->hash=hash;t->source_bytes=source_bytes;t->generation=texture_generation;t->frame=frame_number;t->retired=0;
+    mp_texture_index_add(&texture_index,texture_bucket(t),texture_count-1);
+}
+static void texture_filters(Texture*t,const Draw*d,unsigned levels,unsigned generated){
+    C3D_TexSetFilter(&t->tex,GPU_LINEAR,GPU_LINEAR);
+    if(levels)C3D_TexSetFilterMipmap(&t->tex,(d->wrap_t>>12)&1?GPU_LINEAR:GPU_NEAREST);
+    else if(generated)C3D_TexSetFilterMipmap(&t->tex,GPU_NEAREST);
+    C3D_TexSetWrap(&t->tex,GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);
+}
+#include "texture_warm.h"
+/* The worker: below every other thread of the engine's core, so it runs only
+ * while they sleep. Created with the first request. */
+static Thread texture_warm_thread;static LightEvent texture_warm_event;static unsigned texture_warm_stop;
+static void texture_warm_signal(void){LightEvent_Signal(&texture_warm_event);}
+static void texture_warm_main(void*unused){
+    (void)unused;
+    for(;;){LightEvent_Wait(&texture_warm_event);if(__atomic_load_n(&texture_warm_stop,__ATOMIC_ACQUIRE))return;texture_warm_work();}
+}
+/* From the GX stream (big-endian): image, width, height, format, palette,
+ * palette format, palette entries, wrap S, wrap T, first of a list. */
+void mp_native_texture_warm(const u32*q){
+    static unsigned failed;
+    if(!texture_warm_thread){
+        if(failed)return;
+        s32 priority=0x30;svcGetThreadPriority(&priority,CUR_THREAD_HANDLE);
+        LightEvent_Init(&texture_warm_event,RESET_ONESHOT);
+        texture_warm_thread=threadCreate(texture_warm_main,NULL,16384,priority<0x3e?priority+2:0x3f,-2,false);
+        if(!texture_warm_thread){failed=1;mp_native_log("Textures are not prepared ahead: no worker thread\n");return;}
+    }
+    Draw d={0};d.image=read32(q);d.w=read32(q+1);d.h=read32(q+2);d.format=read32(q+3);d.palette=read32(q+4);
+    d.palfmt=read32(q+5);d.palcount=read32(q+6);d.wrap_s=read32(q+7);d.wrap_t=read32(q+8);
+    texture_warm_add(&d,read32(q+9));
+}
+static void texture_warm_exit(void){
+    if(!texture_warm_thread)return;
+    __atomic_store_n(&texture_warm_stop,1,__ATOMIC_RELEASE);texture_warm_signal();
+    threadJoin(texture_warm_thread,U64_MAX);threadFree(texture_warm_thread);texture_warm_thread=NULL;
 }
 static Texture*texture(const Draw*d)
 {
@@ -1020,9 +1069,7 @@ static Texture*texture(const Draw*d)
         if(!texture_count)mp_native_panic("Native texture memory exhausted");
         if(!texture_evict())texture_barrier();t=&textures[texture_count];
     }
-    ++texture_count;++texture_uploads;texture_bytes+=texture_total_bytes(&t->tex);
-    t->image=d->image;t->palette=d->palette;t->format=d->format;t->palfmt=d->palfmt;t->palcount=d->palcount;t->w=d->w;t->h=d->h;t->uw=d->w;t->vh=d->h;t->levels=levels;t->hash=hash;t->source_bytes=source_bytes;t->generation=texture_generation;t->frame=frame_number;t->retired=0;
-    mp_texture_index_add(&texture_index,texture_bucket(t),texture_count-1);
+    texture_register(t,d,levels,hash,source_bytes);
     if(staged)texture_compact_store(t->tex.data,staged,w*h,format);
     else{memset(t->tex.data,0,t->tex.size);texture_decode_into(t->tex.data,w,h,d,format,base_bytes,t->tex.size);}
     /* Lower levels: each GX level follows the previous one in the image. */
@@ -1040,12 +1087,10 @@ static Texture*texture(const Draw*d)
         const uint32_t*base=staged?staged:format==GPU_RGBA8?(const uint32_t*)t->tex.data:NULL;
         if(!base){uint32_t*scratch=texture_compact_scratch(w*h);if(!scratch)mp_native_panic("Mip base allocation failed");
             for(unsigned k=0;k<w*h;++k)scratch[k]=texel_load(t->tex.data,k,format);base=scratch;}
-        texture_generate_levels(&t->tex,base,w,h,generated,format,(d->wrap_s&255)==0,(d->wrap_t&255)==0);
+        texture_generate_levels(&t->tex,base,w,h,generated,format,(d->wrap_s&255)==0,(d->wrap_t&255)==0,texture_mip_scratch(MIP_WORK_TEXELS(w,h)));
         ++mp_texture_mip_chains;mp_texture_mip_bytes+=texture_total_bytes(&t->tex)-t->tex.size;
     }
-    C3D_TexSetFilter(&t->tex,GPU_LINEAR,GPU_LINEAR);
-    if(levels)C3D_TexSetFilterMipmap(&t->tex,(d->wrap_t>>12)&1?GPU_LINEAR:GPU_NEAREST);
-    else if(generated)C3D_TexSetFilterMipmap(&t->tex,GPU_NEAREST);C3D_TexSetWrap(&t->tex,GPU_CLAMP_TO_EDGE,GPU_CLAMP_TO_EDGE);C3D_TexFlush(&t->tex);
+    texture_filters(t,d,levels,generated);C3D_TexFlush(&t->tex);
     mp_native_tex_bind_invalidate();mp_translator_site=upload_site;
 #ifdef MP_SMOKE_TEST
     unsigned upload_ticks=mp_native_ticks()-upload_start;texture_upload_ticks+=upload_ticks;
@@ -1231,6 +1276,9 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     int two_uv=d.layer&&!mp_fragment_one_texture(layer.mode);
     if(two_uv){
         memcpy(&second,&layer,7*4);second.wrap_s=layer.wrap_s;second.wrap_t=layer.wrap_t;
+        /* A stage's decal is minified like the texture under it (bit 13:
+         * generated mip chain, see generated_levels). */
+        if(layer.mode==MP_FRAGMENT_RASTER_DECAL)second.wrap_t|=d.wrap_t&(1u<<13);
         t1=texture(&second);if(!t1)mp_native_panic("Layered material has no second texture");
         /* Eviction compacts the slot array. Pin by key and look up again after
          * the first texture loads, so a cached object pointer cannot go stale. */
@@ -1346,6 +1394,21 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
         raster_state.valid|=STATE_TEXENV;
 #ifdef MP_SMOKE_TEST
         ++decal_draws;
+#endif
+    }else if(d.layer&&layer.mode==MP_FRAGMENT_RASTER_DECAL){
+        /* 0: base texture x raster; alpha is the raster's. 1: rgb
+         * mix(previous, decal, decal alpha), with I4/I8 as above. */
+        for(unsigned i=0;i<3;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
+        C3D_TexEnv*env=C3D_GetTexEnv(0);
+        C3D_TexEnvSrc(env,C3D_RGB,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);C3D_TexEnvFunc(env,C3D_RGB,GPU_MODULATE);
+        C3D_TexEnvSrc(env,C3D_Alpha,GPU_PRIMARY_COLOR,0,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_REPLACE);
+        env=C3D_GetTexEnv(1);
+        C3D_TexEnvSrc(env,C3D_RGB,GPU_TEXTURE1,GPU_PREVIOUS,GPU_TEXTURE1);C3D_TexEnvFunc(env,C3D_RGB,GPU_INTERPOLATE);
+        C3D_TexEnvOpRgb(env,GPU_TEVOP_RGB_SRC_COLOR,GPU_TEVOP_RGB_SRC_COLOR,layer.format==0||layer.format==1?GPU_TEVOP_RGB_SRC_R:GPU_TEVOP_RGB_SRC_ALPHA);
+        C3D_TexEnvSrc(env,C3D_Alpha,GPU_PREVIOUS,0,0);C3D_TexEnvFunc(env,C3D_Alpha,GPU_REPLACE);
+        raster_state.valid|=STATE_TEXENV;
+#ifdef MP_SMOKE_TEST
+        ++raster_decal_draws;
 #endif
     }else if(d.layer&&layer.mode==MP_FRAGMENT_MASK){
         /* 0: texture x constant; alpha 2 x mix(primary, constant, texture
@@ -1550,10 +1613,12 @@ void mp_renderer_end(void){if(frame_pending)renderer_begin();if(!frame_active)re
     }
 #endif
     if(stereo_active){eye_output[0]->used=true;eye_output[1]->used=true;}
+    __atomic_store_n(&frame_draws,stereo_active?draw_count:draw_count*5/3,__ATOMIC_RELAXED);
 #ifdef MP_GPU_PROBE
     gpu_probe_frame_end(draw_count,render_vertex_count);
 #endif
     flush_dynamic();C3D_FrameEnd(0);gpu_queue_pending=1;frame_active=0;
+    texture_warm_tick();
     if(frame_number%60==0){char text[160];snprintf(text,sizeof(text),"GPU/60 frames wait=%.2f ms; completed tail mean=%.2f ms (%u queues)\n",gpu_wait_ticks*1000.0/SYSCLOCK_ARM11/60,gpu_queue_samples?gpu_draw_ms/gpu_queue_samples:0,gpu_queue_samples);mp_native_log(text);gpu_wait_ticks=0;gpu_draw_ms=0;gpu_queue_samples=0;}
     if(frame_number%60==0){static unsigned starts;static u64 wait,span;char text[180];
         snprintf(text,sizeof(text),"Early GPU/60 frames prefixes=%u wait=%.2f ms span=%.2f ms (span includes CPU overlap)\n",
@@ -1706,6 +1771,10 @@ static int gpu_efb_copy(const u32*q){
             (u32*)((u8*)efb_capture.data+row0*256*8*4),GX_BUFFER_DIM(240*8*4/16,16*8*4/16),(row1-row0)*240*8*4,8);
     }
     raster_state_invalidate();C3D_FrameDrawOn(slot->target);C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
+    /* A picture averages the pixels each of its texels covers: sample between
+     * them, linearly. Other copies take the pixel GX would. */
+    unsigned picture=(q[14]&4)!=0;float centre=picture?0.f:.5f;
+    C3D_TexSetFilter(&efb_capture,picture?GPU_LINEAR:GPU_NEAREST,picture?GPU_LINEAR:GPU_NEAREST);
     bind_program(0);C3D_CullFace(GPU_CULL_NONE);C3D_TexBind(0,&efb_capture);
     for(int i=0;i<6;++i)C3D_TexEnvInit(C3D_GetTexEnv(i));
     C3D_TexEnv*env=C3D_GetTexEnv(0);C3D_TexEnvSrc(env,C3D_Both,GPU_TEXTURE0,0,0);C3D_TexEnvFunc(env,C3D_Both,GPU_REPLACE);
@@ -1723,8 +1792,8 @@ static int gpu_efb_copy(const u32*q){
             float x=xy[corner[i]][0],y=xy[corner[i]][1];v->p[0]=2*x/pw-1;v->p[1]=1-2*y/ph;v->p[2]=-.5f;v->p[3]=1;v->n[3]=-1;
             for(int j=0;j<4;++j)v->c[j]=1;
             if(b[0]>=ew)x=ew-.5f;if(b[1]>=eh)y=eh-.5f;
-            v->t[0]=(240-(q[2]+(y-.5f)*q[4]/eh)*.5f-.0001f)/256.f;
-            v->t[1]=1-((400-rw)*.5f+(q[1]+(x-.5f)*q[3]/ew)*(rw/640.f))/512.f-.000001f;
+            v->t[0]=(240-(q[2]+(y-centre)*q[4]/eh)*.5f-.0001f)/256.f;
+            v->t[1]=1-((400-rw)*.5f+(q[1]+(x-centre)*q[3]/ew)*(rw/640.f))/512.f-.000001f;
         }
     }
     vertex_base(0);C3D_DrawArrays(GPU_TRIANGLES,vertex_count,count);vertex_count+=count;render_vertex_count+=count;++draw_count;
@@ -1893,6 +1962,9 @@ clear:
     }
 }
 void mp_renderer_counts(unsigned*v,unsigned*d){*v=render_vertex_count;*d=draw_count;}
+/* The last finished frame's draws, from any thread, without waiting for the
+ * worker. Measured on a New 3DS, 2D slows down at 3/5 of 3D's draws. */
+unsigned mp_native_frame_draws(void){return __atomic_load_n(&frame_draws,__ATOMIC_RELAXED);}
 /* Pause pictures (pause_shot.c): one eye of the last frame drawn in 3D, as
  * 400x240 RGBA8 readback words (efb_rgb565.h's layout) in linear memory.
  * Call between frames, inside FrameBegin/FrameEnd; 0 if it was not 3D.
@@ -1903,4 +1975,4 @@ unsigned mp_renderer_read_eye(unsigned eye,u32*out){
     C3D_SyncDisplayTransfer((u32*)stereo_target->frameBuf.colorBuf+eye*240*400,GX_BUFFER_DIM(240,400),out,GX_BUFFER_DIM(240,400),0);
     GSPGPU_InvalidateDataCache(out,240*400*4);return 1;
 }
-void mp_renderer_exit(void){C3D_Fini();for(unsigned i=0;i<EFB_SLOTS;++i)if(efb_textures[i].texture.tex.data)C3D_TexDelete(&efb_textures[i].texture.tex);if(efb_capture.data)C3D_TexDelete(&efb_capture);for(unsigned i=0;i<NATIVE_GEOMETRY_ENTRIES;++i)native_geometry_free(&native_geometry[i]);for(unsigned i=0;i<texture_count;++i)C3D_TexDelete(&textures[i].tex);linearFree(efb_pixels);linearFree(indices);linearFree(vertices);linearFree(layer_uv);linearFree(tm_uv);shaderProgramFree(&point_program);shaderProgramFree(&program);shaderProgramFree(&dual_program);shaderProgramFree(&stereo_program);shaderProgramFree(&stereo_point_program);shaderProgramFree(&stereo_dual_program);DVLB_Free(dvlb);DVLB_Free(dual_dvlb);DVLB_Free(stereo_dvlb);DVLB_Free(stereo_dual_dvlb);for(unsigned i=0;i<6;++i)shaderProgramFree(&clamped_program[i]);for(unsigned i=0;i<4;++i)DVLB_Free(clamped_dvlb[i]);}
+void mp_renderer_exit(void){texture_warm_exit();C3D_Fini();for(unsigned i=0;i<EFB_SLOTS;++i)if(efb_textures[i].texture.tex.data)C3D_TexDelete(&efb_textures[i].texture.tex);if(efb_capture.data)C3D_TexDelete(&efb_capture);for(unsigned i=0;i<NATIVE_GEOMETRY_ENTRIES;++i)native_geometry_free(&native_geometry[i]);for(unsigned i=0;i<texture_count;++i)C3D_TexDelete(&textures[i].tex);linearFree(efb_pixels);linearFree(indices);linearFree(vertices);linearFree(layer_uv);linearFree(tm_uv);shaderProgramFree(&point_program);shaderProgramFree(&program);shaderProgramFree(&dual_program);shaderProgramFree(&stereo_program);shaderProgramFree(&stereo_point_program);shaderProgramFree(&stereo_dual_program);DVLB_Free(dvlb);DVLB_Free(dual_dvlb);DVLB_Free(stereo_dvlb);DVLB_Free(stereo_dual_dvlb);for(unsigned i=0;i<6;++i)shaderProgramFree(&clamped_program[i]);for(unsigned i=0;i<4;++i)DVLB_Free(clamped_dvlb[i]);}

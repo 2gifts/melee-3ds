@@ -21,6 +21,9 @@ void mp_platform_frame_main(void);
  * per rendered frame: 1 for 60 FPS, 2 for 30 FPS (gx_fifo.c). */
 unsigned mp_platform_vblank_count(void);
 unsigned mp_platform_frame_interval(void);
+/* Draws in the last finished frame, as 3D would cost them: 3D draws each
+ * object once per eye, but a 2D draw costs more than one eye's. */
+unsigned mp_platform_frame_draws(void);
 void mp_dvd_pump(void);
 /* Marks engine memory as rewritten for the GX geometry-source cache (gx.c). */
 void mp_gx_source_write(const void *data, unsigned size);

@@ -30,7 +30,7 @@ def main():
     parts=[function(vector,'lbVector_8000E838'),function(vector,'lbVector_WorldToScreen')]
     parts+=[function(camera,n) for n in ('Camera_80030BBC','Camera_80030CD8','Camera_80030CFC')]
     parts+=[function(lib,'ftLib_80086A8C'),function(draw,'ftDrawCommon_80080E18')]
-    parts+=[function(display,n) for n in ('mp_display_camera_width','mp_display_camera_aspect')]
+    parts+=[function(display,n) for n in ('mp_display_camera_width','stereo_margin','mp_display_camera_aspect')]
     (out/'melee_functions.inc').write_text('\n'.join(parts),encoding='utf-8')
     exe=out/'wide_fighter_tests.exe'
     subprocess.run([local_clang(),'-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror','-Wno-unused-variable',

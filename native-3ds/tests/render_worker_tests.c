@@ -57,7 +57,7 @@ void svcGetThreadPriority(s32 *priority,int handle) { (void)handle; *priority=0x
 
 extern void mp_renderer_begin(void),mp_renderer_end(void),mp_renderer_exit(void);
 extern void mp_native_submit(const void*,unsigned,const void*),mp_native_efb_copy(const u32*);
-extern void mp_native_texture_dirty(unsigned,unsigned,unsigned);
+extern void mp_native_texture_dirty(unsigned,unsigned,unsigned),mp_native_texture_warm(const u32*);
 extern void mp_native_texture_invalidate(void),mp_native_frame_texture_visibility(void);
 extern void mp_renderer_counts(unsigned*,unsigned*),mp_renderer_benchmark_frame(unsigned);
 extern volatile unsigned mp_render_worker_disable,mp_render_worker_test_failure,mp_render_worker_async;
@@ -93,6 +93,9 @@ void mp_renderer_impl_texture_dirty(unsigned a,unsigned b,unsigned c) {
     else assert(a==101 && b==102 && c==103);
     check(4);
 }
+/* Only while rendering runs inline: a render thread draws from snapshots. */
+static unsigned warmed;
+void mp_renderer_impl_texture_warm(const u32 *q) { assert(q[0]==0x77 && !mp_render_worker_active); ++warmed; }
 void mp_renderer_impl_texture_invalidate(void) { check(5); }
 void mp_renderer_impl_frame_texture_visibility(void) { check(6); }
 void mp_renderer_impl_counts(unsigned *v,unsigned *d) { *v=64*draws; *d=draws; check(7); }
@@ -112,6 +115,8 @@ static void roundtrip(void) {
     memset(v,0xcc,sizeof(v)); tag=~0u; /* Borrowed inputs may now be reused. */
     expected=3; const u32 copy[14]={0x12345678}; mp_native_efb_copy(copy);
     expected=4; mp_native_texture_dirty(101,102,103);
+    const u32 request[10]={0x77}; unsigned before=warmed; mp_native_texture_warm(request);
+    assert(warmed==before+!mp_render_worker_active);
     expected=5; mp_native_texture_invalidate();
     expected=6; mp_native_frame_texture_visibility();
     expected=7; mp_renderer_counts(&out_v,&out_d); assert(out_v==64*draws && out_d==draws);
