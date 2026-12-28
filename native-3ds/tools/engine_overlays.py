@@ -487,17 +487,23 @@ static struct grPStadium_YakumonoParam {''')):
 unsigned mp_bottom_css(unsigned slot)
 {
     CSSDoor* d;
-    unsigned character, color, count = mnCharSel_804D6CF5;
+    unsigned character, costume, color, count = mnCharSel_804D6CF5;
     /* Training reports one human door, but also exposes the CPU door. */
     if (mnCharSel_804D6CB0 && mnCharSel_804D6CB0->match_type == TRAINING_MODE) count = 2;
     if (slot >= 4 || slot >= count) return 3;
     d = &mnCharSel_803F0DFC.doors[slot];
     character = d->sel_icon < 25 ? icons[d->sel_icon].char_kind : 255;
+    costume = d->costume;
     color = slot;
     if (mnCharSel_804D6CB0 && mnCharSel_804D6CB0->match_type != TRAINING_MODE &&
-        mnCharSel_804D6CB0->vs.start.rules.is_teams && d->team < 3)
+        mnCharSel_804D6CB0->vs.start.rules.is_teams && d->team < 3) {
         color = d->team == 2 ? 3 : d->team;
-    return d->p_kind | (character << 8) | (d->costume << 16) | (color << 24);
+        /* The door keeps the free-for-all costume; the team's is only in the
+         * match setup. One-player doors ignore teams and map to other ports. */
+        if (mnCharSel_804D6CF5 != 1)
+            costume = mnCharSel_804D6CB0->vs.start.players[slot].color;
+    }
+    return d->p_kind | (character << 8) | (costume << 16) | (color << 24);
 }
 '''
         out=ROOT/'build/overlays'/source.name;out.parent.mkdir(parents=True,exist_ok=True)
