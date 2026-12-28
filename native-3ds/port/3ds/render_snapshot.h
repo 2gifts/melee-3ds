@@ -8,7 +8,7 @@
 #include "../engine/gpu_vertex.h"
 #include "../engine/layered_material.h"
 
-enum { MP_DRAW_WORDS=34, MP_DRAW_GPU=20, MP_DRAW_INDICES=21,
+enum { MP_DRAW_WORDS=36, MP_DRAW_GPU=20, MP_DRAW_INDICES=21,
        MP_DRAW_INDEX_COUNT=22, MP_DRAW_GEOMETRY=23, MP_DRAW_LAYER=32 };
 typedef struct { uint32_t address, bytes; const void *data; } MPSourceSnapshot;
 typedef struct {
