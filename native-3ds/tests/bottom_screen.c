@@ -113,7 +113,7 @@ static void group_pages(void){
     GroupView* v=&bottom_stub_view;
     extern unsigned char mp_group_row_head[GROUP_ROWS];
     const char* hosts[9]={"Alice","Zo\xC3\xAB",KANA10,"Anna","Bob","\xE3\x82\x86\xE3\x81\x86\xE3\x81\x8D","Carol","Dave","Eve"};
-    memset(v,0,sizeof *v);v->page=GROUP_PAGE_LIST;v->my_has_mii=1;v->my_mii[0]=1;v->my_mii_crc=0x4242;   /* our own head on Host */
+    memset(v,0,sizeof *v);v->touch_list=1;v->page=GROUP_PAGE_LIST;v->my_has_mii=1;v->my_mii[0]=1;v->my_mii_crc=0x4242;   /* our own head on Host */
     extern unsigned char mp_group_host_head;
     for(int i=0;i<9;++i){group_game* r=&v->row[i];snprintf(r->host,sizeof r->host,"%s",hosts[i]);r->players=1+i%4;r->max=4;r->key=(uint32_t)i;
         r->has_mii=i%2==0;r->mii_crc=(uint16_t)(0x1000+i);r->mii[0]=1;
@@ -149,6 +149,13 @@ static void group_pages(void){
     v->my_has_mii=0;save("group-list-no-mii",&s,0,0);assert(mp_group_host_head==0);   /* no Mii: "HOST GAME" alone */
     v->my_has_mii=1;bottom_stub_mii_ready=0;save("group-list-own-pending",&s,0,0);assert(mp_group_host_head==0);   /* the place kept */
     bottom_stub_mii_ready=1;
+    assert(mp_bottom_online_active(&s));
+    /* the list is on the top screen: information only, and no touches; on the menus and on "Choose a game." */
+    v->touch_list=0;assert(!mp_bottom_online_active(&s));save("group-info",&s,0,0);
+    s.scene=36;assert(!mp_bottom_online_active(&s));v->count=1;save("group-info-1-game",&s,0,0);
+    v->count=6;v->pages=2;save("group-info-games",&s,0,0);v->busy=1;save("group-info-busy",&s,0,0);v->busy=0;
+    snprintf(v->error,sizeof v->error,"Could not join that game");save("group-info-error",&s,0,0);v->error[0]=0;
+    bottom_stub_home_note=1;save("group-info-home-note",&s,0,0);bottom_stub_home_note=0;
     /* the strip: a full lobby with a CPU, a closed door and an empty port; names in kana; busy reasons */
     v->page=GROUP_PAGE_NONE;
     GroupStrip* g=&bottom_stub_strip;memset(g,0,sizeof *g);bottom_stub_strip_on=1;g->active=1;g->me=1;g->phase=LOBBY_CSS;g->rules.stocks=4;

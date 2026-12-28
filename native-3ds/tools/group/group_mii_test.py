@@ -7,16 +7,17 @@ the loopback link, started one after another so the list order is known:
     Gus     a Mii                                     -> a head
     Hana    a Mii                                     -> a head
 
-The emulated console browses (Melee -> Group), three games a page. It must list all five over two pages,
-render heads only for the rows of the page shown and this console's own on the "HOST GAME" button (the game's renderer runs cfl-mii between its frames: "mii: icon ..."
-lines), draw the emblem for the other two, turn the page by touch and render the heads there, and unload cfl-mii once
-the list is left. Each row's head is read from mp_group_row_head (1 head, 2 emblem, 0 no row); screenshots of both
-screens at each step (list-*-bottom.png). With MELEE_CFL_RES (docker/emu-test.sh) the heads have real faces.
+The emulated console browses (Melee -> Group), two games on the top screen at a time. It must list all five, render heads
+only for the games shown and this console's own on the Host row (the game's renderer runs cfl-mii between its frames:
+"mii: icon ..." lines), draw the emblem for the other two, scroll with Down and render the heads there, and unload cfl-mii
+once the list is left. The heads given to the top screen are read from mp_group_top_head (1 emblem, 2 head; its own
+first); screenshots of both screens at each step (list-*-top.png). With MELEE_CFL_RES (docker/emu-test.sh) the heads
+have real faces.
 
 Two profiles: by default the console has a Mii and a Mii Maker database (a generated CFL_DB.dat holding its
-own Mii, test_miis.cfl_db): its own head shows on the "HOST GAME" button, and cfl-mii adds each other console's Mii it
+own Mii, test_miis.cfl_db): its own head shows on the Host row, and cfl-mii adds each other console's Mii it
 draws to the database's recently-seen list (checked in the file afterwards: three, and nothing printed by cfl-mii).
-With --no-mii: test_mii_fail=1 and no database: no head on the button, the rows' heads as before.
+With --no-mii: test_mii_fail=1 and no database: no head on the Host row, the games' heads as before.
 
 MELEE_CFL_DB (docker/emu-test.sh) is a folder with a console's own Mii files from shared extdata F000000B
 (CFL_DB.dat, and CFL_OldDB.dat and ubll.lst if there): they are copied into the profile instead of the generated
@@ -40,11 +41,11 @@ sys.path.insert(0, str(HERE.parent / 'slippi'))
 sys.path.insert(0, str(HERE.parent))
 import emu  # noqa: E402
 import test_miis  # noqa: E402
-from emu_group import KEY_A, KEY_START, MENU_VS, PORT, Stub, save_bottom, save_top  # noqa: E402
+from emu_group import KEY_A, KEY_B, KEY_DOWN, KEY_START, KEY_UP, MENU_VS, PORT, Stub, save_bottom, save_top  # noqa: E402
 
 TOOLS = Path(os.environ.get('MELEE_GROUP_TOOLS_DIR') or emu.ROOT / 'build/group-tools')
 HOSTS = [('Dana', 'mii'), ('Eli', 'fail'), ('Fumiko', 'corrupt'), ('Gus', 'mii'), ('Hana', 'mii')]
-WANT_HEAD = {'mii': 1, 'fail': 2, 'corrupt': 2}
+WANT_HEAD = {'mii': 2, 'fail': 1, 'corrupt': 1}
 
 
 def save_burst(src, out):
@@ -88,7 +89,7 @@ def main():
     ap.add_argument('--burst', type=int, default=0, help='capture the displayed bottom screen every frame from the Group tap '
                     'through the page turn (at most N frames): burst/NNNN.png and burst-changes.png, the frames that changed')
     args = ap.parse_args()
-    rows = 3
+    rows = 2                                   # games on the screen (GR_LIST_ROWS)
     out = Path(os.environ.get('MELEE_TEST_OUT') or emu.ROOT / 'build/emu-test') / ('group-mii' + ('-no-mii' if args.no_mii else ''))
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
@@ -136,10 +137,6 @@ def main():
             time.sleep(0.5)
         return False
 
-    def touch(x, y):
-        stub.poke('mp_test_bottom_touch', x | (y << 16))
-        stub.until_frames(10)
-
     def capture(name):
         stub.poke('mp_test_capture', 1)
         for _ in range(120):
@@ -150,17 +147,21 @@ def main():
         save_bottom(sd / 'engine-bottom.rgb565', out / f'{name}-bottom.png')
         print('captured', name, flush=True)
 
-    def heads():
-        return list(stub.peek('mp_group_row_head', 4))
+    def heads(first=0, n=5):
+        """Games first .. first + n - 1's heads (0: not shown yet)."""
+        return list(stub.peek('mp_group_top_head', 6))[1 + first:1 + first + n]
 
     def wait_heads(want, timeout=120):
         end, got = time.monotonic() + timeout, None
         while time.monotonic() < end:
-            got = heads()
-            if got[:rows] == want:
+            got = heads(0, len(want))
+            if got == want:
                 return got
             time.sleep(1)
         return got
+
+    def icons():
+        return len(re.findall(r'mii: icon for game \S+ crc \S+ ok', log_text()))
 
     proc = None
     try:
@@ -203,45 +204,48 @@ def main():
         check('each host is listed with a Mii or without as it sent one (no Mii, a corrupt one: without)',
               all(('(Mii)' in o) == (kinds.get(o.split('(')[0]) == 'mii') for o in order) and len(order) == 5, str(order))
         listed = [kinds.get(n, 'fail') for n in names]
-        # page 1: the heads of its rows, the emblem for no Mii and a corrupt one
-        want = [WANT_HEAD[k] for k in listed[:rows]]
-        got = wait_heads(want)
-        capture('list-page-1')
-        check(f'page 1 heads {want} (1 head, 2 emblem)', got[:rows] == want, str(got))
-        n_icons = len(re.findall(r'mii: icon for game \S+ crc \S+ ok', log_text()))
+        # the first games' heads, the emblem for no Mii and a corrupt one
+        every = [WANT_HEAD[k] for k in listed]
+        want = every[:rows]
         own = 0 if args.no_mii else 1
-        check('page 1 rendered one icon per row with a Mii' + ('' if args.no_mii else ', and this console\'s own for the Host button'),
-              n_icons == want.count(1) + own, f'{n_icons} icons')
+        got = wait_heads(want)
+        wait_log(r'mii: icon for game \S+ crc \S+ ok', want.count(2) + own, 30)      # its lines reach the log a little later
+        capture('list-top')
+        check(f'the games shown have heads {want} (2 head, 1 emblem)', got == want, str(got))
+        check('one icon per game shown with a Mii' + ('' if args.no_mii else ', and this console\'s own for the Host row'),
+              icons() == want.count(2) + own, f'{icons()} icons')
+        check('no head was made for a game off the screen', heads(rows, 5 - rows) == [0] * (5 - rows), str(heads()))
+        mine = stub.peek('mp_group_top_head', 1)[0]
         if args.no_mii:
-            check('no Mii (test_mii_fail): no head on the Host button', stub.peek('mp_group_host_head', 1)[0] == 0)
+            check('no Mii (test_mii_fail): the emblem on the Host row', mine == 1, str(mine))
         else:
-            check('the Host button shows this console\'s own Mii head (Azahar\'s built-in Mii)', stub.peek('mp_group_host_head', 1)[0] == 1)
-        check('cfl-mii loaded on the renderer thread', 'mii: CFL_Initialize ok' in log_text())
+            check('the Host row shows this console\'s own Mii head (Azahar\'s built-in Mii)', mine == 2, str(mine))
+        check('cfl-mii loaded on the renderer thread', wait_log('mii: CFL_Initialize ok', 1, 30))
         check('the corrupt Mii never reached the renderer (the browser turned it down)',
-              n_icons == want.count(1) + own and 'FAILED' not in ''.join(l for l in log_text().splitlines() if 'mii:' in l))
-        # page 2 by touch (the > button beside "1/2")
-        touch(242, 48)
-        ok = wait_log(r'group: list page 2 of 2')
-        rest = [WANT_HEAD[k] for k in listed[rows:]]
-        rest += [0] * (rows - len(rest))
-        got = wait_heads(rest)
-        capture('list-page-2')
-        check(f'the > button turns to page 2; heads {rest}', ok and got[:rows] == rest, str(got))
+              icons() == want.count(2) + own and 'FAILED' not in ''.join(l for l in log_text().splitlines() if 'mii:' in l))
+        # down to the last game, and back up
+        for _ in range(5):
+            stub.press(KEY_DOWN, 2, 30)
+        ok = wait_log(r'group: top list: selected 5 ')
+        got = wait_heads(every)
+        wait_log(r'mii: icon for game \S+ crc \S+ ok', every.count(2) + own, 30)
+        capture('list-bottom')
+        check(f'Down reaches the last game; all heads {every}', ok and got == every, str(got))
         if args.burst:
             stub.until_frames(60)
             stub.poke('mp_test_burst', 0)
             save_burst(sd / 'burst', out)
-        touch(178, 48)
-        ok = wait_log(r'group: list page 1 of 2')
-        got = wait_heads(want, 30)
-        check('the < button turns back; the cached heads draw again', ok and got[:rows] == want, str(got))
-        capture('list-page-1-again')
-        total = len(re.findall(r'mii: icon for game \S+ crc \S+ ok', log_text()))
-        check('heads are cached (no render for a page seen before)', total == want.count(1) + rest.count(1) + own, f'{total} icons')
+        for _ in range(5):
+            stub.press(KEY_UP, 2, 30)
+        ok = wait_log(r'group: top list: selected 0 ')
+        capture('list-top-again')
+        check('Up returns to Host', ok)
+        total = icons()
+        check('heads are cached (no render for a game seen before)', total == every.count(2) + own, f'{total} icons')
         costs = [int(m) for m in re.findall(r'mii: icon for game .* all (\d+) ms', log_text())]
         check('each icon job is logged with its cost', len(costs) == total, f'all ms: {costs}')
         # leave the list: cfl-mii is let go after 2 s without a request
-        touch(286, 48)                          # BACK (layout with pages: x 262..312)
+        stub.press(KEY_B, 2, 10)
         ok = wait_log(r'mii: cfl-mii unloaded', 1, 60)
         check('cfl-mii unloads once the list is left', ok)
         capture('after-back')

@@ -21,7 +21,10 @@ typedef struct {
     int my_has_mii;            /* this console's own Mii, for its head on the Host button */
     uint16_t my_mii_crc;
     uint8_t my_mii[LOBBY_MII_BYTES];
+    char my_name[32];          /* this console's name; "" until the session is up */
     int busy;                  /* 1 while a Host or Join is under way */
+    int touch_list;            /* 1: the top screen could not make its list (group_top_list.c), so the bottom screen's
+                                * is used, by touch; else that screen is information only, as in the other menus */
     char error[96];
     unsigned serial;           /* changes whenever anything shown changes */
 } GroupView;
@@ -79,6 +82,8 @@ typedef struct {
 int group_strip(GroupStrip *out);
 unsigned group_serial(void);                 /* changes whenever the Group pages or the strip show something new */
 
+void group_list_touch(int on);               /* engine: the top screen's list failed (1) or is there (0) */
+
 /* Bottom screen (touch). */
 const GroupView *group_view(void);
 void group_pick_solo(void);
@@ -86,6 +91,7 @@ void group_pick_group(void);
 void group_host(void);
 void group_join_row(int row);                /* the row'th game drawn on the page shown; a full game (4 consoles) is
                                               * refused with an error on the page */
+void group_join_game(int i);                 /* the same by its place in view.row (the top screen's list) */
 void group_list_turn(int delta);             /* the next (+1) or previous (-1) page of games */
 void group_back(void);
 void group_note_touch(unsigned x, unsigned y);   /* log where the bottom screen was tapped on a group page */

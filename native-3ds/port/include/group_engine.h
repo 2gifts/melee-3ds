@@ -112,6 +112,12 @@ struct HSD_MatAnimJoint;
 void mp_group_menu_art(struct HSD_MatAnimJoint* labels, struct HSD_MatAnimJoint* tabs);
 int mp_group_menu_art_ok(void);
 
+/* The list on "Choose a game."'s top screen (game_list.c). scene: the scene was built (canvas: its text canvas); exit:
+ * it ends; frame: every frame, with the pads' repeating and new buttons, input 0 while a dialog is up. */
+void mp_group_list_scene(int canvas);
+void mp_group_list_exit(void);
+void mp_group_list_frame(unsigned held, unsigned pressed, int input);
+
 void mp_group_dialog_test_frame(void);   /* tests: mp_test_dialog opens one of the game's dialogs */
 
 #endif

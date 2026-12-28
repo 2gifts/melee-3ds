@@ -34,16 +34,16 @@ Group play is part of both regular builds (everything unlocked and fresh save), 
 
 1. Choose **VS Mode → Melee → Group**. The top screen says **Choose a game.** and the console starts looking for
    games nearby (press **B** there to go back).
-2. On the bottom screen, tap **HOST GAME**.
+2. The top row, with your own Mii and **HOST**, is already selected. Press **A**.
 
 Your console opens the lobby (the character select screen) and other consoles can now find your game.
 
 ## Join a game
 
 1. Choose **VS Mode → Melee → Group**.
-2. The **Available Games** list shows the games nearby: the host's name and Mii, and a stock icon for each fighter
-   already in the lobby. When more games are found than fit, use the arrows beside the page number.
-3. Tap a game to join it.
+2. The box on the top screen lists the games nearby: the host's name and Mii, and a stock icon for each fighter
+   already in the lobby. Move down to pick one. A yellow arrow in the box's border means there are more games that way.
+3. Press **A** to join it. A game marked **FULL** cannot be joined.
 
 You land in the host's lobby. To play on your own instead, press **B** to go back and choose **Solo**.
 
@@ -155,7 +155,7 @@ Group matches count on your save as Versus matches on one console do:
 | Problem | What to do |
 |---|---|
 | "Please enable wireless and try again" | Turn on wireless communication (the switch, or the HOME Menu settings), then choose Group again |
-| The host's game doesn't appear | Make sure the host tapped HOST GAME and is on the character select screen; move closer; check both consoles run the same version |
+| The host's game doesn't appear | Make sure the host chose HOST and is on the character select screen; move closer; check both consoles run the same version |
 | A game says FULL | Four consoles are already in it. Wait for someone to leave, or host your own game |
 | The session ends during play | The host left or lost the connection. Move closer and host again |
 | No Mii next to a name | The console has no Mii set up (or it couldn't be read). The game shows the Smash emblem instead |

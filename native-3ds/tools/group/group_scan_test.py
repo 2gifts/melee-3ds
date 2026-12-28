@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'slippi'))
 import emu  # noqa: E402
-from emu_group import Stub, KEY_A, KEY_START, MENU_VS, PORT, save_top, save_bottom  # noqa: E402,F401
+from emu_group import Stub, KEY_A, KEY_B, KEY_START, MENU_VS, PORT, save_top, save_bottom  # noqa: E402,F401
 
 LONG = re.compile(r'Long engine frame (\d+): ([\d.]+) ms')
 SCAN = re.compile(r'uds: scan took (\d+) ms')
@@ -67,10 +67,6 @@ def main():
             time.sleep(0.5)
         return False
 
-    def touch(x, y):
-        stub.poke('mp_test_bottom_touch', x | (y << 16))
-        stub.until_frames(10)
-
     def capture(name):
         stub.poke('mp_test_capture', 1)
         for _ in range(120):
@@ -113,7 +109,7 @@ def main():
             check(f'round {round_}: the scans ran (timed in the log)', len(scans) >= round_, str(scans))
             longs = long_frames(text, start + 60, stop)
             check(f'round {round_}: no long engine frame on the list', not longs, str(longs[:10]))
-            touch(274, 48)    # BACK on the Group list, quite likely during a scan
+            stub.press(KEY_B, 2, 10)    # Back from the Group list, quite likely during a scan
             ok = wait_log('uds: closed', round_, 60) and wait_log('group: Back from the Group page', round_, 30)
             check(f'round {round_}: Back closes the link', ok,
                   str([l for l in log_text().splitlines() if 'uds: closed' in l][-1:]))

@@ -62,6 +62,7 @@ static struct {
     /* the host's Mii for the beacon (read once per session) and the beacon last sent */
     uint8_t mii[LOBBY_MII_BYTES];
     int has_mii;
+    char my_name[32];                             /* this console's name, as the link sends it */
     uint8_t beacon[LOBBY_BEACON_MAX];
     int beacon_len;
     uint8_t rare, rare_unsent;     /* this console's LOBBY_RARE_* bits, and 1 until they are on their way to the host */
@@ -561,6 +562,7 @@ static void link_open(int host, int automatic)
     }
     memcpy(G.mii, mii, sizeof(G.mii));
     G.has_mii = has_mii;
+    snprintf(G.my_name, sizeof(G.my_name), "%s", c.name);
     G.open = 1;
     G.status = ST_SEARCHING;
     sp_unlock();
@@ -746,6 +748,12 @@ int group_my_mii(uint8_t *out)
     if (has) memcpy(out, G.mii, LOBBY_MII_BYTES);
     sp_unlock();
     return has;
+}
+void group_my_name(char *out, int len)
+{
+    sp_lock();
+    snprintf(out, (size_t)len, "%s", G.open ? G.my_name : "");
+    sp_unlock();
 }
 int group_is_host(void) { return G.host; }
 int group_my_port(void) { return G.my_port < 0 ? 0 : G.my_port; }

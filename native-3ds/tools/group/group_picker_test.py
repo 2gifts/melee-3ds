@@ -179,11 +179,11 @@ def main():
         a.stub.write(sym['gmMainLib_8045A6C0'] + STAGE_UNLOCKS, bytes(2))             # A has unlocked no stage; B has all
 
         to_group_page(a)
-        a.touch(118, 50)                 # HOST
+        a.stub.host_game()
         wait_scene(a, 8, 'A hosts: the lobby character select', 180, True)
         to_group_page(b)
         b.stub.until_frames(120)
-        b.touch(160, 80)                 # the first game in the list
+        b.stub.join_first()
         wait_scene(b, 8, 'B joins A\'s lobby', 120, True)
         take_fox(a, 0)
         take_fox(b, 1)

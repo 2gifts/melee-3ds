@@ -246,6 +246,24 @@ int gr_choose_step(int poll, int listing);
  * it by itself (after a lost session). */
 int gr_choose_opens_list(int listing, int reopened);
 
+/* The top screen's list on "Choose a game.": entry 0 is Host, entry i (1..n) the i'th game nearby. Host has its own
+ * place above; only the games scroll. */
+#define GR_LIST_ROWS 2            /* games on the screen */
+#define GR_LIST_GUARD 30          /* frames A waits after the selected game went away under the player */
+typedef struct GrList {
+    int sel;                      /* the selected entry */
+    int top;                      /* the game in the first row (1 at least) */
+    unsigned key;                 /* the selected game (its key), 0 on Host */
+    int guard;                    /* frames before A counts again */
+} GrList;
+/* Each frame, with the games listed now: the selection stays on its game wherever that moved to. When that game is gone
+ * the entry in its place (else the last one) is selected and A waits: a press meant for one game never joins another. */
+void gr_list_sync(GrList *l, const unsigned *keys, int n);
+/* Up (-1) or Down (+1), stopping at the ends: Host is above the first game. 1 when the selection moved. */
+int gr_list_move(GrList *l, const unsigned *keys, int n, int delta);
+/* A: 1 when it counts now. */
+int gr_list_can_pick(const GrList *l);
+
 /* ================= the match (match_rules.c) ================= */
 
 /* The pause screen's L+R+A+Start and Z legends: only the pausing port reads those buttons (gmvs.c), so in a group a

@@ -697,16 +697,30 @@ enum{GP_SOLO_X=8,GP_GROUP_X=164,GP_BTN_Y=44,GP_BTN_W=148,GP_BTN_H=120,GP_BACK_X=
  * Mii head (owner, 2026-11-25, chosen over 4 rows with 32 px heads). */
 typedef struct{int y,step,h,head,name,badge,badge_step,badge_x;}GroupRows;
 static const GroupRows group_rows={65,49,48,48,16,24,27,156};
-/* The Group list (Host, games nearby) is touch-driven. The Solo/Group choice itself is made on the top-screen menu (menu
- * kind 11) and its bottom page is information only, like the other menus'; the touch buttons only show when the menu files
- * for that menu are missing (the fallback, on the VS menu). */
+/* Solo/Group and the Group list (Host, games nearby) are chosen on the top screen (menu kind 11, and "Choose a game."), and
+ * their bottom pages are information only, like the other menus'. The touch pages only show when the top screen's could not
+ * be made: Solo/Group's on the VS menu, the list's with view->touch_list. */
+static int group_info(const MPBottomState* s){
+    const GroupView* v=group_view();
+    return (s->scene==1||s->scene==36)&&v->page==GROUP_PAGE_LIST&&!v->touch_list;
+}
 static int group_page(const MPBottomState* s){
     int page=group_view()->page;
+    if(group_info(s))return 0;
     /* the menus, and the "Choose a game." screen (the tournament setup scene, tools/group_edits/group_lobby_screen.py) */
     return (s->scene==1&&(page==GROUP_PAGE_LIST||(page==GROUP_PAGE_ASK&&s->menu!=11)))||(s->scene==36&&page==GROUP_PAGE_LIST);
 }
 static void group_error(const GroupView* v,int y){
     if(v->error[0])fit(14,y,v->error,12,292,slippi_red);
+}
+/* Laid out as menu_page, with the games found so far; an error (a join that failed) takes the hint's place. */
+static void group_info_page(const GroupView* v){
+    header("GROUP",v->busy?"PLEASE WAIT":"SEARCHING");fit(17,44,"PLAY WITH NEARBY 3DS CONSOLES",22,286,gold);
+    char b[40];snprintf(b,sizeof(b),v->count==1?"%d GAME NEARBY":"%d GAMES NEARBY",v->count);
+    rect(17,82,38,2,gold);text(17,97,v->count?b:"LOOKING FOR GAMES NEARBY",12,v->count?ink:muted);
+    rect(17,122,286,1,RGB(74,88,102));
+    fit(17,138,"HOST: LET OTHERS JOIN YOU",15,286,ink);fit(17,163,"JOIN: PLAY IN A GAME NEARBY",14,286,muted);
+    if(v->error[0])fit(17,195,v->error,12,286,slippi_red);else fit(17,195,"UP / DOWN: CHOOSE   A: SELECT   B: BACK",12,286,gold);
 }
 static void group_ask_page(const GroupView* v){
     header("MELEE","VS MODE");
@@ -736,6 +750,14 @@ static void emblem(int x,int y,int d,uint16_t color){
     }
 }
 /* A stock icon, scaled to size x size (nearest), dimmed when dim. 0 if there is none for that fighter and costume. */
+/* For the top screen's list (group/group_top_list.c): a fighter's 24 x 24 stock icon, or the Smash emblem (fighter -1),
+ * as RGB565 and alpha 0..32. 0 when the art is not there. */
+int mp_stock_pixels(int fighter,unsigned costume,const uint16_t** rgb,const unsigned char** alpha){
+    int e=!stocks_ready?-1:fighter<0?EMBLEM_ENTRY:stock_icon((unsigned)fighter,costume);
+    if(e<0&&stocks_ready&&fighter>=0&&fighter<26)e=stock_icon((unsigned)fighter,0);
+    if(e<0)return 0;
+    *rgb=stock[e];*alpha=stock_alpha[e];return 1;
+}
 static int stock_draw(int x,int y,int size,unsigned fighter,unsigned costume,int dim){
     int e=stocks_ready?stock_icon(fighter,costume):-1;
     if(e<0&&stocks_ready&&fighter<26)e=stock_icon(fighter,0);   /* a costume this fighter does not have */
@@ -1012,6 +1034,7 @@ void mp_bottom_draw(uint16_t* pixels,const MPBottomState* s,unsigned fps,unsigne
     int in_group=(s->scene==8||s->scene==9)&&group_strip(&grouped);
     if(guide)guide_page();
     else if(in_group)group_strip_page(&grouped,s->scene);
+    else if(group_info(s))group_info_page(group_view());
     else if(group_page(s)){
         if(group_view()->page==GROUP_PAGE_ASK)group_ask_page(group_view());else group_list_page(group_view());
     }else if(battle||s->scene==5){

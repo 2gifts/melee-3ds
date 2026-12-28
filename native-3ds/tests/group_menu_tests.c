@@ -62,6 +62,7 @@ int group_session_open(void) { return F.open || F.opening; }
 int group_session_opening(void) { return F.opening; }
 int group_session_busy(void) { return 0; }
 int group_session_link_up(void) { return F.link_up; }
+void group_my_name(char *out, int len) { snprintf(out, (size_t)len, "Me"); }
 int group_my_mii(uint8_t *out)
 {
     memset(out, 0x11, LOBBY_MII_BYTES);
@@ -457,8 +458,62 @@ static void menus_around_the_lobby(void)
     CHECK(gr_choose_opens_list(0, 0) && !gr_choose_opens_list(1, 1) && !gr_choose_opens_list(0, 1));
 }
 
+/* The top screen's list: Host above, then the games, which scroll. */
+static void the_top_list(void)
+{
+    const unsigned a[] = { 11, 22, 33, 44 }, moved[] = { 33, 11, 22, 44 }, gone[] = { 11, 33, 44 };
+    GrList l;
+    memset(&l, 0, sizeof l);
+    /* nobody nearby: only Host, and nowhere to move */
+    gr_list_sync(&l, a, 0);
+    CHECK(l.sel == 0 && l.top == 1 && gr_list_can_pick(&l));
+    CHECK(!gr_list_move(&l, a, 0, 1) && !gr_list_move(&l, a, 0, -1) && l.sel == 0);
+    /* games arriving leave Host selected; Up from Host goes nowhere */
+    gr_list_sync(&l, a, 4);
+    CHECK(l.sel == 0 && l.top == 1 && l.key == 0);
+    CHECK(!gr_list_move(&l, a, 4, -1) && l.sel == 0);
+    /* down through the window to the last game, which is the end */
+    CHECK(gr_list_move(&l, a, 4, 1) && l.sel == 1 && l.top == 1 && l.key == 11);
+    CHECK(gr_list_move(&l, a, 4, 1) && l.sel == 2 && l.top == 1 && l.key == 22);
+    CHECK(gr_list_move(&l, a, 4, 1) && l.sel == 3 && l.top == 2);
+    CHECK(gr_list_move(&l, a, 4, 1) && l.sel == 4 && l.top == 3 && l.key == 44);
+    CHECK(!gr_list_move(&l, a, 4, 1) && l.sel == 4 && l.top == 3 && l.key == 44);
+    /* the list reorders: the same game stays selected */
+    CHECK(gr_list_move(&l, a, 4, -1) && l.key == 33 && l.top == 3);
+    gr_list_sync(&l, moved, 4);
+    CHECK(l.sel == 1 && l.key == 33 && l.top == 1 && gr_list_can_pick(&l));
+    gr_list_sync(&l, a, 4);
+    CHECK(l.sel == 3 && l.key == 33 && l.top == 2);
+    /* back up: every game on the way, then Host */
+    CHECK(gr_list_move(&l, a, 4, -1) && l.sel == 2 && l.top == 2);
+    CHECK(gr_list_move(&l, a, 4, -1) && l.sel == 1 && l.top == 1);
+    CHECK(gr_list_move(&l, a, 4, -1) && l.sel == 0 && l.top == 1 && l.key == 0);
+    /* the selected game goes: its neighbour is selected, but A waits */
+    gr_list_move(&l, a, 4, 1);
+    gr_list_move(&l, a, 4, 1);
+    CHECK(l.sel == 2 && l.key == 22);
+    gr_list_sync(&l, gone, 3);
+    CHECK(l.sel == 2 && l.key == 33 && !gr_list_can_pick(&l));
+    for (int i = 0; i < GR_LIST_GUARD - 1; ++i) {
+        gr_list_sync(&l, gone, 3);
+        CHECK(!gr_list_can_pick(&l));
+    }
+    gr_list_sync(&l, gone, 3);
+    CHECK(gr_list_can_pick(&l));
+    /* the last games go while the window is at the end: no row stays empty */
+    CHECK(gr_list_move(&l, gone, 3, 1) && l.sel == 3 && l.top == 2);
+    gr_list_sync(&l, gone, 2);
+    CHECK(l.sel == 2 && l.top == 1 && l.key == 33);
+    gr_list_sync(&l, gone, 1);
+    CHECK(l.sel == 1 && l.top == 1 && l.key == 11);
+    /* all gone: Host */
+    gr_list_sync(&l, gone, 0);
+    CHECK(l.sel == 0 && l.top == 1 && l.key == 0 && !gr_list_can_pick(&l));
+}
+
 int main(void)
 {
+    the_top_list();
     menus_around_the_lobby();
     pages();
     the_list();

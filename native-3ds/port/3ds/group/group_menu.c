@@ -68,9 +68,11 @@ static void mp_native_slippi_unlimited(void) {}
 
 static void reset_view(void)
 {
+    int touch_list = view.touch_list;
     unsigned serial = view.serial;      /* keeps counting up, so the bottom screen sees a new page and redraws */
     memset(&view, 0, sizeof(view));
     view.serial = serial + 1;
+    view.touch_list = touch_list;
     view.pages = 1;
 }
 
@@ -81,6 +83,12 @@ static void fix_pages(void)
     view.pages = count > 0 ? (count + GROUP_ROWS - 1) / GROUP_ROWS : 1;
     if (view.list_page >= view.pages) view.list_page = view.pages - 1;
     if (view.list_page < 0) view.list_page = 0;
+}
+
+void group_list_touch(int on)
+{
+    view.touch_list = on != 0;
+    ++view.serial;
 }
 
 void group_list_turn(int delta)
@@ -121,6 +129,11 @@ void group_join_row(int row)
     if (view.page != GROUP_PAGE_LIST || view.busy || row < 0 || row >= GROUP_ROWS) return;
     int i = view.list_page * GROUP_ROWS + row;
     if (i >= view.count || i >= GROUP_KEEP) return;
+    group_join_game(i);
+}
+void group_join_game(int i)
+{
+    if (view.page != GROUP_PAGE_LIST || view.busy || i < 0 || i >= view.count || i >= GROUP_KEEP) return;
     if (view.row[i].max > 0 && view.row[i].players >= view.row[i].max) {
         set_error("That game is full (4 consoles)");
         return;
@@ -202,6 +215,7 @@ int group_poll(int back)
             view.list_page = 0;
             view.my_has_mii = 0;
             view.my_mii_crc = 0;
+            view.my_name[0] = 0;
             mii_wanted = 1;
             fix_pages();
             ++view.serial;
@@ -251,8 +265,9 @@ int group_poll(int back)
     if (view.page == GROUP_PAGE_LIST) {
         group_net_poll();
         int opening = group_session_opening();
-        if (mii_wanted && !opening && group_session_open()) {   /* the Host button's head, once the session is up */
+        if (mii_wanted && !opening && group_session_open()) {   /* the Host button's head and name, once the session is up */
             mii_wanted = 0;
+            group_my_name(view.my_name, sizeof(view.my_name));
             view.my_has_mii = group_my_mii(view.my_mii);
             view.my_mii_crc = view.my_has_mii ? (uint16_t)(view.my_mii[LOBBY_MII_BYTES - 2] << 8 | view.my_mii[LOBBY_MII_BYTES - 1]) : 0;
             ++view.serial;

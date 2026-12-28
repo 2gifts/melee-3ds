@@ -70,10 +70,6 @@ def main():
         results.append((name, ok))
         print(('PASS ' if ok else 'FAIL ') + name, detail, flush=True)
 
-    def touch(x, y):
-        stub.poke('mp_test_bottom_touch', x | (y << 16))
-        stub.until_frames(10)
-
     def token(door=0):
         """Door's token (CSSCharModel, big-endian engine data): (state x5, x, y)."""
         ptr = struct.unpack('>I', stub.peek('mnCharSel_804A0BD0', 4 * 4)[4 * door:4 * door + 4])[0]
@@ -177,7 +173,7 @@ def main():
         stub.until_frames(10)
         stub.choose()                  # GROUP
         wait_log('group: Group, looking for games', 'Group opens the Host / Join page', 60)
-        touch(118, 50)                   # HOST
+        stub.host_game()
         s = wait(lambda s: s['scene'] == 8, 'host enters the lobby CSS', 120)
         check('the lobby CSS is the group scene (mode 8)', s['mode'] == 8, str(s))
         stub.until_frames(60)

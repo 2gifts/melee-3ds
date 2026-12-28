@@ -187,11 +187,11 @@ def main():
         a.capture('01-choose-a-game-home-notice')
 
         # ---- 2. the lobby; a door in use on the other console ----
-        a.touch(118, 50)                 # HOST
+        a.stub.host_game()
         wait_scene(a, 8, 'A hosts: the lobby character select', 180, True)
         to_group_page(b)
         b.stub.until_frames(120)
-        b.touch(160, 80)                 # the first game in the list
+        b.stub.join_first()
         wait_scene(b, 8, 'B joins A\'s lobby', 120, True)
         wait_log(b, "GROUPCSS the host's rules: mode 0 time 1", 'B shows the host\'s rules (a 1 minute time match)', 60)
         b.stub.until_frames(120)
@@ -310,7 +310,7 @@ def main():
         wait_for(lambda: 'group-test: match block ready' in (out / 'pc.log').read_text(errors='replace'),
                  'the PC console starts a match against a CPU', 90)
         b.stub.until_frames(180)         # a few scans, so the game is in B's list
-        b.touch(160, 80)
+        b.stub.join_first()
         wait_scene(b, 8, 'B joins the running game: the lobby character select', 120)
         wait_log(b, 'group: watching a match in progress', 'B: the Match in progress page', 60)
         b.stub.until_frames(90)

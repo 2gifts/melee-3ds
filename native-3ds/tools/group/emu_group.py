@@ -150,6 +150,24 @@ class Stub:
             self.press(KEY_DOWN if want else KEY_UP, 1, 30)
         self.press(KEY_A, 2, 10)
 
+    def group_list(self, timeout=60):
+        """Waits for "Choose a game." (scene 36) to take input."""
+        end = time.monotonic() + timeout
+        while self.state()['scene'] != 36 and time.monotonic() < end:
+            time.sleep(0.2)
+        self.until_frames(40)
+
+    def host_game(self):
+        """The Group list's Host row, the one selected when the list opens."""
+        self.group_list()
+        self.press(KEY_A, 2, 10)
+
+    def join_first(self):
+        """The first game of a Group list just opened."""
+        self.group_list()
+        self.press(KEY_DOWN, 2, 20)          # one frame can fall between two reads of the pad
+        self.press(KEY_A, 2, 10)
+
     def menu(self):
         """The main menus' state (MenuFlow mn_804A04F0, big-endian engine data): (menu kind, hovered row)."""
         b = self.peek('mn_804A04F0', 4)
@@ -314,10 +332,6 @@ class Console:
     def log(self):
         p = self.sd / 'game.log'
         return p.read_text(errors='replace') if p.exists() else ''
-
-    def touch(self, x, y):
-        self.stub.poke('mp_test_bottom_touch', x | (y << 16))
-        self.stub.until_frames(20)
 
     def capture(self, name):
         st = self.stub

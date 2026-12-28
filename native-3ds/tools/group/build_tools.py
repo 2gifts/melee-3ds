@@ -54,7 +54,8 @@ def main():
         return objects
 
     lw = compile_all(sorted(LW.glob('*.c')) + [ROOT / 'port/3ds/name_text.c'], 'lw_')
-    group = compile_all(sorted(GROUP.glob('*.c')), 'group_')
+    # group_top_list.c only makes the top screen's pictures, from the 3DS build's Mii heads and stock icons
+    group = compile_all([p for p in sorted(GROUP.glob('*.c')) if p.name != 'group_top_list.c'], 'group_')
     plat = compile_all([SLIPPI / 'slippi_plat.c'], 'plat_')
 
     def link(name, sources, objects):

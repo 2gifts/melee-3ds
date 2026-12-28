@@ -93,10 +93,6 @@ def main():
             raise SystemExit(1)
         return False
 
-    def touch(x, y):
-        stub.poke('mp_test_bottom_touch', x | (y << 16))
-        stub.until_frames(2)
-
     def capture(name):
         stub.poke('mp_test_capture', 1)
         for _ in range(120):
@@ -218,7 +214,7 @@ def main():
         wait_text(log_text, 'group: 1 game listed', '3: the PC host\'s game is listed', 60)
         joins = delays('join')
         first = stub.frames()
-        touch(160, 80)                             # the first game in the list
+        stub.join_first()
         end = time.monotonic() + 120
         while time.monotonic() < end and stub.state()['scene'] != 8:
             time.sleep(0.3)
@@ -249,7 +245,7 @@ def main():
         hosting = log_text().count('group: hosting a game')
         ons_before_host = log_text().count('group: HOME and sleep on')
         first = stub.frames()
-        touch(118, 50)                             # HOST
+        stub.host_game()
         end = time.monotonic() + 120
         while time.monotonic() < end and stub.state()['scene'] != 8:
             time.sleep(0.3)

@@ -85,6 +85,37 @@ int mp_platform_group_pick(int group);     /* the top-screen menu's choice: 0 So
 int mp_platform_group_waiting(void);       /* 1 while that page is up */
 int mp_platform_group_listing(void);       /* 1 while the Group list (Host / Join) is up */
 int mp_platform_group_poll(int back);      /* each frame while waiting: 0 wait, 1 Solo, 2 lobby, -1 cancelled */
+/* The top screen's list on "Choose a game." (port/3ds/group/group_top_list.c, drawn by port/engine/group/game_list.c). */
+#define MP_GROUP_LIST_MAX 16
+#define MP_GROUP_HEAD_SIZE 48              /* a head: 48 x 48 RGB5A3 */
+#define MP_GROUP_HEAD_BYTES (48 * 48 * 2)
+#define MP_GROUP_BADGES_W 96               /* the four ports' badges side by side: 96 x 24 RGB5A3 */
+#define MP_GROUP_BADGES_H 24
+#define MP_GROUP_BADGES_BYTES (96 * 24 * 2)
+typedef struct MpGroupListRow {
+    unsigned char key[4];          /* which game (big-endian) */
+    unsigned char players, max;    /* consoles in it / most it takes */
+    unsigned char playing;         /* 1: in a match (or on its results) */
+    unsigned char spare;
+    char host[32];                 /* the host's name, UTF-8 */
+} MpGroupListRow;
+typedef struct MpGroupList {
+    unsigned char up;              /* the list is up */
+    unsigned char busy;            /* a Host or Join is under way */
+    unsigned char count;           /* games in row[] */
+    unsigned char spare;
+    char me[32];                   /* this console's name, UTF-8; "" until the link is up */
+    MpGroupListRow row[MP_GROUP_LIST_MAX];
+} MpGroupList;
+void mp_platform_group_list_get(MpGroupList *out);
+void mp_platform_group_list_touch(int on);  /* 1: there is no list on the top screen, use the bottom screen's */
+void mp_platform_group_list_host(void);
+void mp_platform_group_list_join(int i);    /* row[i]'s game */
+/* Pictures as GameCube RGB5A3 tiles. `have` is what the last call returned for the same buffer (0 at first); out is
+ * written only when the result differs from it (the caller then flushes it). Never waits: a head still rendering is the
+ * Smash emblem meanwhile. i -1: this console's own Mii. */
+unsigned mp_platform_group_list_head(int i, unsigned have, unsigned char *out);
+unsigned mp_platform_group_list_badges(int i, unsigned have, unsigned char *out);
 int mp_platform_group_active(void);        /* 1 while a group session is open */
 void mp_platform_group_leave(void);        /* backed out of the lobby CSS */
 int mp_platform_group_returning(void);     /* 1 once after leaving: show the VS menu */

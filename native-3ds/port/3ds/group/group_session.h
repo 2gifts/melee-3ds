@@ -81,6 +81,7 @@ int group_session_link_up(void);               /* the wireless link is up, or st
 void group_session_reap(void);                 /* the engine: join a link thread that has finished (at once) */
 int group_session_settle(int timeout_ms);      /* tests and tools: wait for the link thread to finish; 1 if it did */
 int group_my_mii(uint8_t *out);                /* this console's Mii (LOBBY_MII_BYTES), read as the session opened; 0 if none */
+void group_my_name(char *out, int len);        /* this console's name (UTF-8), read as the session opened; "" before */
 int group_is_host(void);
 int group_my_port(void);
 

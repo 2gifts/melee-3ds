@@ -7,7 +7,9 @@ failed), the screen stays with a dialog saying why, and its OK goes back to the 
 
 The scene builds as vanilla's (its frame, the header box, the turning bracket behind them) without the rule rows (Match
 Type and the rest), its header reads "Choose a game." in place of "Choose a match style.", and the announcer does not
-say "Tournament Mode". Its per-frame step is ours: the Group list (port/3ds/group/group_menu.c) is polled, Host or Join
+say "Tournament Mode". Under the header is a row that hosts (this console's Mii and name), then a box with the
+games nearby as the Sound Test's hexagon rows (port/engine/group/game_list.c: Up / Down and A), beside the bottom
+screen's touch list. Its per-frame step is ours: the Group list (port/3ds/group/group_menu.c) is polled, Host or Join
 goes to the lobby (GM_HANYU_CSS), and B or the list's Back goes back to the submenu with Group hovered (group_menu.py),
 as does OK on a failure's dialog. The vanilla tournament is unchanged: everything here waits on mp_group_lobby_screen, set
 only by the submenu.
@@ -98,6 +100,7 @@ static void mp_group_lobby_frame(void)
     if (notice) {
         (void) mp_dialog_poll();   /* OK (or B) only closes it */
     }
+    mp_group_list_frame(fn_8018F674(4), fn_8018F640(4), !notice);
     r = gr_choose_step(mp_platform_group_poll(!notice && (fn_8018F674(4) & PAD_BUTTON_B) != 0),
                        mp_platform_group_listing());
     if (r == GR_CHOOSE_LOBBY) {
@@ -151,13 +154,17 @@ FIXES = {
          '        mp_dialog_scene();   /* the session-lost notice is shown here */\n'
          '        gm_GetTournamentData()->cur_option = 0;\n'
          '    }\n'
-         '    fn_801935B8();\n', 1),
+         '    fn_801935B8();\n'
+         '    if (mp_group_lobby_screen) {\n'
+         '        mp_group_list_scene((int) lbl_804D663C);\n'
+         '    }\n', 1),
         # The announcer's "Tournament Mode": not for Group (the menu music plays on as vanilla's).
         ('    lbAudioAx_800237A8(0x7539, 0x7F, 0x40);\n',
          '    if (!mp_group_lobby_screen) {\n'
          '        lbAudioAx_800237A8(0x7539, 0x7F, 0x40);\n'
          '    }\n', 1),
         ('    gm_GetTournamentData()->cur_option = 0x13;\n',
+         '    if (mp_group_lobby_screen) {\n        mp_group_list_exit();\n    }\n'
          '    mp_group_lobby_screen = 0;\n    gm_GetTournamentData()->cur_option = 0x13;\n', 1),
     ],
 }
