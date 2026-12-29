@@ -27,4 +27,7 @@ static inline Thread threadCreate(void (*f)(void*), void* arg, size_t stack, int
 }
 static inline u64 svcGetSystemTick(void) { return 0; }
 static inline u64 osGetTime(void) { return 4000000000000ull; }
+typedef struct { uint8_t network_state; } osSharedConfig_s;
+static osSharedConfig_s shared_config __attribute__((unused));
+#define OS_SharedConfig (&shared_config)
 #endif

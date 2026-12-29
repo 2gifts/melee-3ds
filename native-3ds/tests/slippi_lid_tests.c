@@ -6,8 +6,7 @@ enum { KEY_A, KEY_B, KEY_CPAD_DOWN, KEY_CPAD_LEFT, KEY_CPAD_RIGHT, KEY_CPAD_UP, 
 #include <assert.h>
 
 /* calls: s/S sleep refused or allowed, w/W Wi-Fi held and released,
- * h/H HOME refused and allowed, C/D
- * connection opened and closed, in order. */
+ * C/D connection opened and closed, in order. HOME is home_off. */
 static char calls[64];
 static int lid_open = 1, lid_fails, status, remote_ready;
 static void call(char c) { size_t n = strlen(calls); assert(n + 1 < sizeof calls); calls[n] = c; calls[n + 1] = 0; }
@@ -21,7 +20,7 @@ void ptmuExit(void) {}
 Result PTMU_GetShellState(u8 *out) { if (lid_fails) return -1; *out = (u8) lid_open; return 0; }
 void aptSetSleepAllowed(bool on) { call(on ? 'S' : 's'); }
 static int home_off, home_pressed;
-void aptSetHomeAllowed(bool on) { home_off = !on; call(on ? 'H' : 'h'); }
+void aptSetHomeAllowed(bool on) { assert(home_off == on); home_off = !on; }
 bool aptCheckHomePressRejected(void) { int was = home_pressed; home_pressed = 0; return was; }
 static int ndm_open, ndm_entered, ndm_locked, ndm_fails; /* 1 init, 2 enter, 3 lock fails */
 Result ndmuInit(void) { if (ndm_fails == 1) return -1; ndm_open++; return 0; }
@@ -42,6 +41,7 @@ int slippi_net_status(void) { return status; }
 int slippi_net_remote_ready(void) { return remote_ready; }
 
 slippi_state g_slippi;
+osSharedConfig_s shared_config;
 const short slippi_ui_key_rects[SLIPPI_KEYS][4];
 void mp_native_log(const char *text) { (void) text; }
 void mp_native_card_sync(void) {}
@@ -76,7 +76,7 @@ static void search(void)
     strcpy(ui.typed, "ABCD#123");
     slippi_ui_confirm();
     css();
-    expect(ndm_fails ? "Chs" : "Chws");
+    expect(ndm_fails ? "Cs" : "Cws");
 }
 static void go_online(void) { search(); status = 3; css(); assert(ui.phase == SLIPPI_PHASE_CONNECTED); expect(""); }
 /* After a lost game, START on the CSS opens the stage select. */
@@ -98,7 +98,7 @@ static void start_match(void)
 static void idle_and_asleep(void)
 {
     frames(1);
-    expect("DHWS"); /* the opponent is told before the Wi-Fi goes and the console sleeps */
+    expect("DWS"); /* the opponent is told before the Wi-Fi goes and the console sleeps */
     assert(!ndm_open && !ndm_entered);
     assert(ui.phase == SLIPPI_PHASE_IDLE && !ui.locked);
     frames(5);
@@ -122,9 +122,12 @@ int main(void)
 {
     int page;
     /* Offline, and online with no connection: the console sleeps as usual. */
-    lid_open = 0; frames(5); expect("");
+    lid_open = 0; frames(5); expect(""); assert(!home_off);
     slippi_ui_event(SLIPPI_UI_EV_CSS_ENTER, 0);
     css(); css(); expect("");
+    /* HOME is off as soon as online play is entered, before any search. */
+    press_home();
+    slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect(""); assert(!home_off);
 
     /* Searching, and connected on each of the menu's pages. */
     search(); lid_open = 0; idle_and_asleep();
@@ -182,36 +185,46 @@ int main(void)
     lid_open = 0; idle_and_asleep();
 
     /* The opponent leaves, or the player does: sleep as usual again. */
-    go_online(); status = 5; css(); css(); expect("DHWS");
-    go_online(); slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DHWS");
+    go_online(); status = 5; css(); css(); expect("DWS");
+    go_online(); slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DWS");
 
     /* A lid that cannot be read: sleep as usual in the menus, never in a match. */
     go_online(); lid_fails = 1; frames(5); expect("WS");
     remote_ready = 1; css(); css(); expect("ws");
     slippi_ui_event(SLIPPI_UI_EV_MATCH, 0); frames(5); expect("");
     /* The game closes in a match. */
-    mp_native_lid_exit(); expect("HWS");
+    mp_native_lid_exit(); expect("WS"); assert(!home_off);
 
-    /* HOME is off while searching, in the lobby, on the stage select and in a
-     * match, and back once disconnected; the notice goes with it. */
+    /* HOME is off while searching, in the lobby, on the stage select, in a
+     * match and still once disconnected; it is back in the menus, and the
+     * notice goes with it. */
     lid_fails = 0; stop(SLIPPI_PHASE_IDLE); expect("D");
     search(); press_home();
-    slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DHWS");
+    slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DWS");
     stage_select(); press_home();
-    slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DHWS");
+    slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DWS");
     start_match(); press_home();
     slippi_ui_event(SLIPPI_UI_EV_MATCH, 0); press_home();
     slippi_ui_event(SLIPPI_UI_EV_RESULT, 1); slippi_ui_event(SLIPPI_UI_EV_CSS_ENTER, 0);
     remote_ready = 0; css(); press_home();
     home_pressed = 1; frames(1); assert(ui.home_note);
     lid_open = 0; idle_and_asleep(); lid_open = 1;
+    assert(home_off && ui.home_note);
+    slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("");
     assert(!home_off && !ui.home_note);
+
+    /* The 1P menu's question: only the switched-off state is "off". */
+    for (page = 0; page < 8; page++) {
+        shared_config.network_state = (u8) page;
+        assert(slippi_ui_wireless_off() == (page == 7));
+    }
+    assert(!slippi_ui_account());   /* no sdmc: here */
 
     /* The Wi-Fi cannot be held: play goes on, and nothing is left open. */
     for (ndm_fails = 1; ndm_fails <= 3; ndm_fails++) {
         go_online();
         assert(!ndm_open && !ndm_entered);
-        slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DHS");
+        slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); expect("DS");
     }
     puts("slippi lid tests passed");
     return 0;

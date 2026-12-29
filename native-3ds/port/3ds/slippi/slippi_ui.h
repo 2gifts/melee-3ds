@@ -61,6 +61,12 @@ extern const char slippi_ui_keys[SLIPPI_KEYS + 1];
 /* Engine (through the bridge). */
 int slippi_ui_css(int packed, int trigger, int held);   /* packed = ready | ckind << 8 | color << 16 */
 void slippi_ui_event(int event, int arg);
+/* The menus: Online Play is hidden without an account (or Slippi's
+ * menu files), and Direct needs
+ * wireless. A damaged user.json still counts as an account: the character select
+ * says what is wrong with it. */
+int slippi_ui_account(void);
+int slippi_ui_wireless_off(void);
 void slippi_ui_lid_poll(void);                           /* game.c, every frame */
 int slippi_ui_connected(void);                           /* 0 = nobody to pick a stage for */
 int slippi_ui_remote(void);                              /* char | color << 8, or -1 */

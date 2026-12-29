@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 /* port/3ds/slippi/slippi_bridge.c */
 int slippi_net_start(const char *opponent_code);
@@ -710,12 +711,29 @@ void slippi_ui_event(int event, int arg)
     }
 }
 
+int slippi_ui_account(void)
+{
+    struct stat st;
+    return stat(USER_PATH, &st) == 0;
+}
+
+/* The shared page's network state: 7 is wireless switched off. Other values
+ * (no access point in range, say) are left for the search to report. */
+int slippi_ui_wireless_off(void)
+{
+#ifdef MP_SMOKE_TEST
+    /* Azahar's wireless is always on. */
+    if (access("sdmc:/3ds/melee/test-wireless-off", F_OK) == 0) return 1;
+#endif
+    return OS_SharedConfig->network_state == 7;
+}
+
 /* Every engine frame, before aptMainLoop. Shutting the lid during a game does
  * nothing: asleep, this console would leave the opponent waiting. In the menus
  * it closes the connection first, so that the opponent is told, then sleeps. */
 void slippi_ui_lid_poll(void)
 {
-    int lid = 0;
+    int lid = 0, online = started || ui.page != SLIPPI_PAGE_NONE;
     if (started && !in_match) {
         lid = mp_native_lid();
         if (lid > 0) {
@@ -723,11 +741,13 @@ void slippi_ui_lid_poll(void)
             stop(SLIPPI_PHASE_IDLE);
         }
     }
-    /* HOME would suspend the game and leave the opponent waiting too. */
-    if (mp_native_refuse_home(started)) {
+    /* HOME would suspend the game and leave the opponent waiting too, and its
+     * settings can switch wireless off: refused in all of online play, from the
+     * character select on, searching or not. */
+    if (mp_native_refuse_home(online)) {
         ui.home_note = 120;
         changed();
-    } else if (ui.home_note && (!started || !--ui.home_note)) {
+    } else if (ui.home_note && (!online || !--ui.home_note)) {
         ui.home_note = 0;
         changed();
     }
