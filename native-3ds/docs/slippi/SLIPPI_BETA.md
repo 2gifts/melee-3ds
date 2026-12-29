@@ -220,7 +220,7 @@ Slippi on PC uses **rollback netcode**:
 | **"user.json is damaged"** or **"user.json has no login"** | Log in to Slippi Launcher on your PC, then copy `user.json` to the SD card again. |
 | The online menus look wrong | Some Slippi files are missing from `SD:/3ds/melee/slippi/files/`. Copy the builder's "Copy to SD card" folder again. |
 | **Searching** never finds your friend | Both of you must use Direct, each typing the **other's** code. Check for typos (`#` and the number). Make sure your friend's Slippi Launcher is up to date and logged in. |
-| **"Cannot find Slippi's server"** or **"Failed to connect to mm server"** | The 3DS can't reach the internet. Check the 3DS's Wi-Fi in System Settings. |
+| **"Cannot open a connection"**, **"Cannot find Slippi's server"** or **"Failed to connect to mm server"** | The 3DS can't reach the internet. Check the 3DS's Wi-Fi in System Settings. |
 | Finds your friend but never **connects** | Some home networks block direct connections (strict NAT), as with Slippi on PC. Try another network, or enable UPnP on the router. |
 | **Choppy or freezing** gameplay | See [Tips for a smooth connection](#tips-for-a-smooth-connection). |
 | **DISCONNECTED** in a match | The connection dropped. The match ends and you return to the character select screen; search again to rematch. |

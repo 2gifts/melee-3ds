@@ -5,6 +5,7 @@
  * Partly a port of Project Slippi's Dolphin (GPL-2.0-or-later) and of Melee
  * Unlocked's port of it (GPL-3.0-or-later); this fork is GPL-3.0. */
 #include "slippi_internal.h"
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,7 +43,7 @@ int slippi_create_host(void)
         addr.port = g->host_port;
         g->host = enet_host_create(&addr, 10, 3, 0, 0);
     }
-    if (!g->host) { sp_log("cannot create an ENet host"); return -1; }
+    if (!g->host) { sp_log("cannot create an ENet host (errno %d)", errno); return -1; }
     sp_log("ENet host bound to local port %u", g->host_port);
     return 0;
 }

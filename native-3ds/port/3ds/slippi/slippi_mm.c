@@ -434,7 +434,7 @@ void slippi_mm_join(void)
 static void begin(void)
 {
     slippi_state *g = &g_slippi;
-    if (slippi_create_host() != 0) { mm_fail("Failed to create mm client"); return; }
+    if (slippi_create_host() != 0) { mm_fail("Cannot open a connection. Check your Wi-Fi"); return; }
     g->host->intercept = on_datagram;
     memset(&job, 0, sizeof(job));
     memset(&stun, 0, sizeof(stun));

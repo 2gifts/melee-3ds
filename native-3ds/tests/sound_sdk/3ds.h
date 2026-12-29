@@ -21,6 +21,7 @@ Result NDMU_LockState(void);
 Result NDMU_UnlockState(void);
 Result acInit(void);
 void acExit(void);
+Result ACU_GetStatus(u32*);
 Result ACU_GetWifiStatus(u32*);
 typedef struct { u8 network_state; } osSharedConfig_s;
 extern osSharedConfig_s shared_config;

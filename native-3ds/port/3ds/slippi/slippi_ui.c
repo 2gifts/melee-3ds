@@ -727,21 +727,29 @@ int slippi_ui_wireless_off(void)
     return OS_SharedConfig->network_state == 7;
 }
 
-/* Not joined to an access point: none set up, none in range, or still joining.
- * Runs before the network starts, so it opens the service itself. If the
- * console cannot say, the search is left to report any problem. */
+/* Not connected: no access point set up, none in range, or still joining.
+ * ACU_GetStatus is 3 once connected, 1 when not. ACU_GetWifiStatus (the access
+ * point's slot) fails instead of answering 0 when there is none: it is just
+ * logged. Runs before the network starts, so it opens the service itself. If
+ * the console cannot say, the search is left to report any problem. */
 int slippi_ui_wifi_missing(void)
 {
-    u32 status = 0;
-    Result rc;
+    u32 status = 0, slot = 0;
+    Result rc, slot_rc;
+    char line[128];
 #ifdef MP_SMOKE_TEST
     /* Azahar's Wi-Fi is always connected. */
     if (access("sdmc:/3ds/melee/test-wifi-missing", F_OK) == 0) return 1;
 #endif
     if (R_FAILED(acInit())) return 0;
-    rc = ACU_GetWifiStatus(&status);
+    rc = ACU_GetStatus(&status);
+    slot_rc = ACU_GetWifiStatus(&slot);
     acExit();
-    return R_SUCCEEDED(rc) && status == 0;
+    snprintf(line, sizeof line, "Slippi UI: Wi-Fi status %lu (0x%08lx), slot %lu (0x%08lx), network state %u\n",
+             (unsigned long) status, (unsigned long) rc, (unsigned long) slot, (unsigned long) slot_rc,
+             (unsigned) OS_SharedConfig->network_state);
+    mp_native_log(line);
+    return R_SUCCEEDED(rc) && status != 3;
 }
 
 /* Every engine frame, before aptMainLoop. Shutting the lid during a game does
