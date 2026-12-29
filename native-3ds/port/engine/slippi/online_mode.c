@@ -24,6 +24,7 @@
 #include <melee/lb/types.h>
 #include <melee/mn/types.h>
 #include <sysdolphin/baselib/sislib.h>
+#include <menu_dialog.h>
 #include <slippi_engine.h>
 #include <slippi_net_bridge.h>
 
@@ -117,6 +118,26 @@ void mp_slippi_load_release(void)
     OSRestoreInterrupts(enabled);
 }
 
+/* The dialogs that say this console is offline. The session holds back every
+ * button meanwhile (slippi_ui_pad) and decides when it closes, so neither the
+ * CSS nor the dialog sees the press. */
+static int notice_shown;
+
+static void css_notice_frame(void)
+{
+    char text[64];
+    int notice = mp_platform_slippi_ui_notice(text, sizeof text);
+    if (notice == notice_shown) {
+        return;
+    }
+    notice_shown = notice;
+    mp_dialog_close();
+    if (notice != 0) {
+        text[sizeof text - 1] = 0;
+        (void) mp_dialog_open(text, "OK", NULL, 0);
+    }
+}
+
 static void css_enter(GameModeState* state)
 {
     CSSData* css = gm_GetGameModeStateEnterData(state);
@@ -128,6 +149,8 @@ static void css_enter(GameModeState* state)
     css_text = NULL;   /* the CSS's SIS texts are freed with each scene */
     slpcss_loaded = 0;   /* and its archives */
     slpcss = NULL;
+    notice_shown = 0;
+    mp_dialog_scene();
     mp_platform_slippi_ui_event(1 /* CSS_ENTER */, 0);
     ahead_local = ahead_remote = -1;
     mp_platform_slippi_ahead_shared();
@@ -254,6 +277,7 @@ int mp_slippi_css_frame(int ready, PlayerInitData* local, PlayerInitData* remote
     int opponent = mp_platform_slippi_ui_remote();
     play_sfx(flags);
     css_text_frame();
+    css_notice_frame();
     if (!slpcss_loaded) {
         /* SceneLoadCSS: Slippi's CSS art, when slippi_files.py installed it. */
         slpcss_loaded = 1;

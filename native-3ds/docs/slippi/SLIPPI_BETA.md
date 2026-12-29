@@ -153,7 +153,7 @@ The 3DS plays online as **your Slippi account**, using the `user.json` file that
 
 **Closing the lid:** during a match, the console stays awake and the match goes on. While you're searching or connected in the menus, closing the lid disconnects you first, then the console sleeps. When you open it again, you're on the character select screen.
 
-**The HOME button is off** from the online character select screen until you go back to the menus, so wireless can't be switched off from the HOME Menu while you play. Pressing it shows "HOME IS UNAVAILABLE DURING ONLINE PLAY". Hold B on the character select screen to go back to the menus and use HOME.
+**The HOME button is off** while you're searching, connected or in a match. Pressing it shows "HOME IS UNAVAILABLE DURING ONLINE PLAY". Disconnect to use HOME.
 
 ---
 
@@ -215,8 +215,9 @@ Slippi on PC uses **rollback netcode**:
 | What you see | What to do |
 |---|---|
 | **Online Play** is not in **1-P Mode** | Either there is no Slippi account on the SD card (`user.json` is missing): see [Set up your Slippi account](#set-up-your-slippi-account). Or the Slippi menu files are missing from `SD:/3ds/melee/slippi/files/`: copy the builder's "Copy to SD card" folder again. |
-| **"Please enable wireless and try again"** | Wireless communication is off. Press HOME, turn it on in the HOME Menu settings, and choose Direct again. |
-| **"No Wi-Fi connection. Connect and try again."** | Wireless is on, but the 3DS isn't connected to Wi-Fi. If you just turned wireless on or opened the console, wait a few seconds and choose Direct again. Otherwise, check the connection in System Settings > Internet Settings, and that you're close to the router. |
+| **"Please enable wireless and try again"** | Wireless communication is off. Press OK, press HOME, turn it on in the HOME Menu settings, then search again. |
+| **"Please connect to Wi-Fi and try again"** | Wireless is on, but the 3DS isn't connected to Wi-Fi. If you just turned wireless on or opened the console, wait a few seconds and search again. Otherwise, check the connection in System Settings > Internet Settings, and that you're close to the router. |
+| **"Wi-Fi connection lost. Connect and try again."** | The 3DS lost its Wi-Fi connection while searching or connected. Wait for it to reconnect, then search again. |
 | **"user.json is damaged"** or **"user.json has no login"** | Log in to Slippi Launcher on your PC, then copy `user.json` to the SD card again. |
 | The online menus look wrong | Some Slippi files are missing from `SD:/3ds/melee/slippi/files/`. Copy the builder's "Copy to SD card" folder again. |
 | **Searching** never finds your friend | Both of you must use Direct, each typing the **other's** code. Check for typos (`#` and the number). Make sure your friend's Slippi Launcher is up to date and logged in. |

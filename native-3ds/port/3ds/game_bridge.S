@@ -253,8 +253,7 @@ SDKBRIDGE mp_platform_slippi_ui_sis,slippi_ui_sis
 SDKBRIDGE mp_platform_slippi_menu_files,mp_native_slippi_menu_files
 SDKBRIDGE mp_platform_slippi_has_file,mp_native_slippi_has_file
 SDKBRIDGE mp_platform_slippi_account,slippi_ui_account
-SDKBRIDGE mp_platform_slippi_wireless_off,slippi_ui_wireless_off
-SDKBRIDGE mp_platform_slippi_wifi_missing,slippi_ui_wifi_missing
+SDKBRIDGE mp_platform_slippi_ui_notice,slippi_ui_notice
 /* Six arguments: the fifth and sixth arrive on the caller's stack as
  * big-endian words. Load them while still big-endian, then store them
  * little-endian where the native callee expects its stack arguments. */

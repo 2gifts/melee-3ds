@@ -94,10 +94,8 @@ int mp_platform_slippi_has_file(const char* name);
 /* A Slippi account (user.json) is on the SD card: Online Play is hidden without one,
  * and without the menu files above. */
 int mp_platform_slippi_account(void);
-/* 1 while wireless communication is switched off. */
-int mp_platform_slippi_wireless_off(void);
-/* 1 while the console is not connected to a Wi-Fi access point. */
-int mp_platform_slippi_wifi_missing(void);
+/* The dialog the online CSS shows (0 none) and its words: this console is offline. */
+int mp_platform_slippi_ui_notice(char* out, int len);
 int mp_slippi_css_quiet(void);
 void mp_slippi_css_title(void* matanim);
 void mp_slippi_menu_prepare(void);

@@ -9,7 +9,13 @@
  * does not run out over many dialogs.
  *
  * Input: A picks the highlighted button, Left / Right move, B picks the last button (No, or OK). The dialog reads pad 0
- * itself; the scene under it must ignore its input while mp_dialog_up(). */
+ * itself; the scene under it must ignore its input while mp_dialog_up().
+ *
+ * To reconcile: the multiplayer branch has its own copy of this box (port/engine/group/group_dialog.c), without
+ * same_squeeze(). When the two branches are merged or rebased, keep one file, with that fix, for both.
+ *
+ * Slippi's "Are you sure?" box is another model: the main menu's Erase Data warning (MnMaAll.usd). It is not used here
+ * because its YES and NO are part of the button pictures (no OK), and character select does not load that archive. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,7 +56,7 @@ extern void mp_display_text_plane(HSD_CObj*, float);
 #define BUTTON_Y 119.5F      /* the buttons' centre (120.5) less 1: a label lands 1 px low of where it is asked */
 #define LABEL_DX 2.5F        /* a centred label at 0.1 lands this far left of where it is asked (measured: OK) */
 #define PX_PER_MODEL 12.1F   /* a model unit at the window's depth (the buttons' centres, 3.5 either side of x 200) */
-#define TEXT_W 24.0F         /* a line's box (text units: the fill's width); a longer line is squeezed into it.
+#define TEXT_W 24.0F         /* a line's box (text units: the fill's width); longer lines are squeezed into it.
                               * Centred text (alignment 1) is centred on its pos_x */
 /* SY places a text's top: its line's centre is this far below, growing with the scale (measured at 0.079 and 0.1). */
 #define TEXT_DY(scale) (119.0F * (scale) - 7.4F)
@@ -167,6 +173,34 @@ static HSD_Text* text(float x, float y, float w, float scale, int centred)
     t->default_fitting = 1;   /* squeezed into the box when too wide */
     t->default_kerning = 1;   /* proportional, as the game's own texts */
     return t;
+}
+
+/* The game squeezes each text into its box alone: a long line would be narrow above a short one at full width. Every
+ * line gets the widest one's squeeze instead, by giving each a box that is the same part of its own width. */
+static void same_squeeze(int n)
+{
+    float width[MAX_LINES] = { 0 }, widest = 0.0F, height;
+    int i;
+    for (i = 0; i < n; i++) {
+        HSD_Text* t = dlg.message[i];
+        if (t == NULL) {
+            continue;
+        }
+        t->kerning = t->default_kerning;   /* as the renderer sets them before it measures a line */
+        t->x78 = t->x3C;
+        HSD_SisLib_803A8134((u8*) t->sis_buffer + 5, t, &width[i], &height);   /* past the line's position */
+        if (width[i] > widest) {
+            widest = width[i];
+        }
+    }
+    if (widest <= TEXT_W) {
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        if (dlg.message[i] != NULL) {
+            dlg.message[i]->box_size_x = width[i] * (TEXT_W / widest);
+        }
+    }
 }
 
 static void highlight(void)
@@ -299,6 +333,7 @@ int mp_dialog_open(const char* message, const char* left, const char* right, int
             HSD_SisLib_803A6B98(dlg.message[i], 0.0F, 0.0F, "%s", sis);
         }
     }
+    same_squeeze(n);
     for (i = 0; i < dlg.buttons; i++) {
         float bx = dlg.buttons == 1 ? 0.0F : i == 0 ? -BUTTON_X : BUTTON_X;
         dlg.button[i] = model(0, bx, 0.0F);

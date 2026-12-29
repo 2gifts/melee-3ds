@@ -23,6 +23,14 @@ enum {
 enum { SLIPPI_PHASE_IDLE, SLIPPI_PHASE_SEARCH, SLIPPI_PHASE_CONNECTED, SLIPPI_PHASE_ERROR };
 enum { SLIPPI_PAGE_NONE, SLIPPI_PAGE_CSS, SLIPPI_PAGE_CODE, SLIPPI_PAGE_MATCH, SLIPPI_PAGE_CHAT, SLIPPI_PAGE_SETTINGS };
 
+/* Dialogs on the online CSS: this console is offline. */
+enum {
+    SLIPPI_NOTICE_NONE,
+    SLIPPI_NOTICE_WIRELESS,      /* wireless is switched off */
+    SLIPPI_NOTICE_WIFI,          /* a search with no Wi-Fi connection */
+    SLIPPI_NOTICE_LOST,          /* the Wi-Fi went during a search or a connection */
+};
+
 #define SLIPPI_CODE_MAX 8
 #define SLIPPI_HISTORY_MAX 16
 #define SLIPPI_KEYS 42
@@ -38,6 +46,7 @@ typedef struct {
     char target[16];         /* the code being searched for */
     char opponent_name[32], opponent_code[16];
     char error[128];
+    int notice;              /* the dialog that is up (its words are in error) */
     /* code entry */
     char typed[SLIPPI_CODE_MAX + 1];
     char suggestion[SLIPPI_CODE_MAX + 1];
@@ -61,13 +70,11 @@ extern const char slippi_ui_keys[SLIPPI_KEYS + 1];
 /* Engine (through the bridge). */
 int slippi_ui_css(int packed, int trigger, int held);   /* packed = ready | ckind << 8 | color << 16 */
 void slippi_ui_event(int event, int arg);
-/* The menus: Online Play is hidden without an account (or Slippi's
- * menu files), and Direct needs
- * wireless and a Wi-Fi connection. A damaged user.json still counts as an account: the character select
+/* The menus: Online Play is hidden without an account (or Slippi's menu
+ * files). A damaged user.json still counts as an account: the character select
  * says what is wrong with it. */
 int slippi_ui_account(void);
-int slippi_ui_wireless_off(void);
-int slippi_ui_wifi_missing(void);
+int slippi_ui_notice(char *out, int len);                /* the dialog that is up and its words */
 void slippi_ui_lid_poll(void);                           /* game.c, every frame */
 int slippi_ui_connected(void);                           /* 0 = nobody to pick a stage for */
 int slippi_ui_remote(void);                              /* char | color << 8, or -1 */

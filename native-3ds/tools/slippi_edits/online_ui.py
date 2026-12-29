@@ -1,7 +1,7 @@
 """Slippi Direct menu flow (port/engine/slippi/online_mode.c): 1P -> Online
 Play, the online mode in GM_HANYU_CSS's place, and the online CSS hooks, at
 the sites Slippi's Online/Menus and Online/CSS codes patch."""
-DECL = '#include <slippi_engine.h>\n#include <menu_dialog.h>\n'
+DECL = '#include <slippi_engine.h>\n'
 
 CSS_SHEIK = r'''
 /* Slippi online (InitSheikSelector / MajorSceneLoad): the Zelda icon picks
@@ -67,7 +67,6 @@ void mp_slippi_online_menu_think(HSD_GObj* gp);
 static int mp_slippi_available;
 static void mp_slippi_menu_scene(void)
 {
-    mp_dialog_scene();
     mp_slippi_available = mp_platform_slippi_account() && mp_platform_slippi_menu_files();
 }
 
@@ -91,26 +90,10 @@ void mp_slippi_online_menu_think(HSD_GObj* gp)
     void (*think)(HSD_GObj*);
     HSD_GObjProc* proc;
 
-    if (mp_dialog_up()) {
-        if (mp_dialog_poll() != 0) {
-            mn_804D6BC8.cooldown = 5;   /* the press that closed it picks nothing */
-        }
-        return;
-    }
     buttons = mn_80229624(4);
     mn_804A04F0.buttons = buttons;
     if (buttons & MenuInput_Confirm) {
         if (mn_804A04F0.hovered_selection == 2) {
-            if (mp_platform_slippi_wireless_off()) {
-                lbAudioAx_80024030(3);
-                (void) mp_dialog_open("Please enable wireless and try again", "OK", NULL, 0);
-                return;
-            }
-            if (mp_platform_slippi_wifi_missing()) {
-                lbAudioAx_80024030(3);
-                (void) mp_dialog_open("No Wi-Fi connection.\nConnect and try again.", "OK", NULL, 0);
-                return;
-            }
             mn_804A04F0.entering_menu = 1;
             sfxForward();
             data = gm_GetCurrentSceneExitData();
