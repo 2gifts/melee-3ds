@@ -96,6 +96,8 @@ int mp_platform_slippi_has_file(const char* name);
 int mp_platform_slippi_account(void);
 /* 1 while wireless communication is switched off. */
 int mp_platform_slippi_wireless_off(void);
+/* 1 while the console is not connected to a Wi-Fi access point. */
+int mp_platform_slippi_wifi_missing(void);
 int mp_slippi_css_quiet(void);
 void mp_slippi_css_title(void* matanim);
 void mp_slippi_menu_prepare(void);

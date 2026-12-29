@@ -35,6 +35,11 @@ Result NDMU_EnterExclusiveState(ndmExclusiveState s)
 Result NDMU_LeaveExclusiveState(void) { assert(ndm_open && ndm_entered && !ndm_locked); ndm_entered = 0; return 0; }
 Result NDMU_LockState(void) { assert(ndm_entered && !ndm_locked); if (ndm_fails == 3) return -1; ndm_locked = 1; call('w'); return 0; }
 Result NDMU_UnlockState(void) { assert(ndm_locked); ndm_locked = 0; call('W'); return 0; }
+static int ac_open, ac_fails; /* 1 init, 2 the question fails */
+static u32 wifi_status;
+Result acInit(void) { if (ac_fails == 1) return -1; ac_open++; return 0; }
+void acExit(void) { assert(ac_open); ac_open--; }
+Result ACU_GetWifiStatus(u32 *out) { assert(ac_open); if (ac_fails == 2) return -1; *out = wifi_status; return 0; }
 int slippi_net_start(const char *code) { (void) code; call('C'); status = 1; return 0; }
 void slippi_net_stop(void) { call('D'); status = 0; }
 int slippi_net_status(void) { return status; }
@@ -218,6 +223,13 @@ int main(void)
         shared_config.network_state = (u8) page;
         assert(slippi_ui_wireless_off() == (page == 7));
     }
+    /* Its second question: only a clear "not connected" counts. */
+    for (wifi_status = 0; wifi_status < 3; wifi_status++) {
+        assert(slippi_ui_wifi_missing() == (wifi_status == 0));
+        assert(!ac_open);
+    }
+    wifi_status = 0;
+    for (ac_fails = 1; ac_fails <= 2; ac_fails++) assert(!slippi_ui_wifi_missing() && !ac_open);
     assert(!slippi_ui_account());   /* no sdmc: here */
 
     /* The Wi-Fi cannot be held: play goes on, and nothing is left open. */

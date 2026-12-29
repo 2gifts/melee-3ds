@@ -717,8 +717,7 @@ int slippi_ui_account(void)
     return stat(USER_PATH, &st) == 0;
 }
 
-/* The shared page's network state: 7 is wireless switched off. Other values
- * (no access point in range, say) are left for the search to report. */
+/* The shared page's network state: 7 is wireless switched off. */
 int slippi_ui_wireless_off(void)
 {
 #ifdef MP_SMOKE_TEST
@@ -726,6 +725,23 @@ int slippi_ui_wireless_off(void)
     if (access("sdmc:/3ds/melee/test-wireless-off", F_OK) == 0) return 1;
 #endif
     return OS_SharedConfig->network_state == 7;
+}
+
+/* Not joined to an access point: none set up, none in range, or still joining.
+ * Runs before the network starts, so it opens the service itself. If the
+ * console cannot say, the search is left to report any problem. */
+int slippi_ui_wifi_missing(void)
+{
+    u32 status = 0;
+    Result rc;
+#ifdef MP_SMOKE_TEST
+    /* Azahar's Wi-Fi is always connected. */
+    if (access("sdmc:/3ds/melee/test-wifi-missing", F_OK) == 0) return 1;
+#endif
+    if (R_FAILED(acInit())) return 0;
+    rc = ACU_GetWifiStatus(&status);
+    acExit();
+    return R_SUCCEEDED(rc) && status == 0;
 }
 
 /* Every engine frame, before aptMainLoop. Shutting the lid during a game does

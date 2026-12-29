@@ -106,6 +106,11 @@ void mp_slippi_online_menu_think(HSD_GObj* gp)
                 (void) mp_dialog_open("Please enable wireless and try again", "OK", NULL, 0);
                 return;
             }
+            if (mp_platform_slippi_wifi_missing()) {
+                lbAudioAx_80024030(3);
+                (void) mp_dialog_open("No Wi-Fi connection.\nConnect and try again.", "OK", NULL, 0);
+                return;
+            }
             mn_804A04F0.entering_menu = 1;
             sfxForward();
             data = gm_GetCurrentSceneExitData();
