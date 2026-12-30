@@ -12,6 +12,7 @@
 #include <sysdolphin/baselib/jobj.h>
 #include <sysdolphin/baselib/mobj.h>
 #include <sysdolphin/baselib/tobj.h>
+#include <group_engine.h>
 #include "pause_shot_state.h"
 #include "slippi_engine.h"
 #include "shoot_label.h"
@@ -90,11 +91,12 @@ static void set_z_label(int shoot)
 }
 
 /* The regular pause screen is not Training's menu, Camera Mode's camera
- * controller, or a pause with no overlay. No pictures in Slippi matches. */
+ * controller, or a pause with no overlay. No pictures in Slippi matches;
+ * group matches have them. */
 static int shot_allowed(VsSceneController* c, int flag)
 {
     return mp_shot_pause_allowed(flag == 1 && !c->start.x3_6 && gm_GetCurrentGameMode() != GM_CAMERA_MODE,
-                                 mp_slippi_online_active());
+                                 mp_slippi_online_active(), mp_group_in_match());
 }
 
 /* At pause: whether the Z legend shows, and which label it carries. */
@@ -110,16 +112,28 @@ static u8 overlay(VsSceneController* c)
     return (c->start.x3_5 ? 1 : 0) | (c->start.x3_3 || shot_allowed(c, 1) ? 2 : 0) | (c->start.x3_1 ? 4 : 0);
 }
 
-/* Before the unpause check: 1 while a picture keeps the game paused. */
-int mp_pause_shot_holds_pause(void) { return mp_shot_holds_pause(&shot); }
+/* 1 while a pause-screen picture is being taken or copied to the memory card.
+ * The 3D picture may still be saving after that, on its own thread: the game
+ * may go on meanwhile, in a group too. */
+int mp_pause_shot_saving(void) { return mp_shot_holds_pause(&shot); }
+/* Before the unpause check: 1 while a picture keeps the game paused. Never
+ * in a group: the other consoles would unpause without this one. There the
+ * pads this console sends keep every console paused (mp_group_shot_pad). */
+int mp_pause_shot_holds_pause(void) { return mp_pause_shot_saving() && !mp_group_in_match(); }
 
 /* Each frame of the pause screen, after the unpause check. */
 void mp_pause_shot_paused(VsSceneController* c, int flag)
 {
     if (!gm_GetDbPauseFlag(flag) || c->unk_3 != 0 || !shot_allowed(c, flag)) return;
-    /* Only the pauser takes pictures, as only they move the camera and unpause. */
-    unsigned trigger = mp_platform_shot_poll(!c->start.x3_2, (u8) c->pauser);
-    unsigned actions = mp_shot_paused_frame(&shot, trigger);
+    /* Only the pauser takes pictures, as only they move the camera and
+     * unpause: in a group, only their console. Polling is what shows the
+     * bottom screen's button, so the others never show it. */
+    unsigned trigger = 0;
+    if (mp_group_pause_shot(c->pauser)) {
+        trigger = mp_platform_shot_poll(!c->start.x3_2, (u8) c->pauser);
+        trigger |= (unsigned) mp_slippi_online_test_shot();
+    }
+    unsigned actions = mp_shot_paused_frame(&shot, trigger, (unsigned) mp_group_shot_held());
     if (actions & MP_SHOT_HIDE) {
         overlay_pauser = c->pauser;
         overlay_flags = overlay(c);
