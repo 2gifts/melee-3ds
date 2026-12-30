@@ -1,4 +1,4 @@
-/* Force-included when building cfl-mii (tools/build_game.py) so the submodule stays as it is: cfl-mii passes plain
+/* Force-included when building cfl-mii (tools/build_game.py) so its source stays as it is: cfl-mii passes plain
  * integers as C3D_DEPTHTYPE, which relies on GCC's transparent union; clang with -fshort-enums ignores that attribute
  * (renderqueue.h's warning), so wrap the integer here as the port's own code does ((C3D_DEPTHTYPE){.__i=...}). */
 #ifndef MII_CFL_COMPAT_H

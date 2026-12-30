@@ -72,7 +72,7 @@ def main():
     sdk=ROOT/'.toolchain/devkitpro';arm=sdk/'devkitARM'
     arch=['--no-default-config','--target=arm-none-eabi','-mcpu=mpcore',
           '-mfpu=vfp','-mfloat-abi=hard','-mtp=soft']
-    includes=[*prepare(),'-I'+str(sdk/'libctru/include'),'-isystem',str(arm/'arm-none-eabi/include'),'-I'+str(ROOT/'port/3ds/slippi'),'-I'+str(ROOT/'port/3ds/slippi/enet/include'),'-I'+str(ROOT/'port/3ds/localwireless'),'-I'+str(ROOT/'port/3ds/group'),'-I'+str(ROOT/'port/3ds/third_party/cfl-mii/include')]
+    includes=[*prepare(),'-I'+str(sdk/'libctru/include'),'-isystem',str(arm/'arm-none-eabi/include'),'-I'+str(ROOT/'port/3ds/slippi'),'-I'+str(ROOT/'port/3ds/slippi/enet/include'),'-I'+str(ROOT/'port/3ds/localwireless'),'-I'+str(ROOT/'port/3ds/group'),'-I'+str(ROOT/'references/cfl-mii/include')]
     shader=out/'vertex.shbin'
     shader_dir=args.shader_dir or ROOT/'port/3ds'
     if not shader_dir.is_absolute():shader_dir=ROOT/shader_dir
@@ -149,10 +149,10 @@ def main():
         run([cc,*arch,*common_flags(),'-fshort-enums','-D__3DS__',
              *(['-DMP_SMOKE_TEST'] if args.smoke else ['-DLW_NO_UDP']),*(['-DMP_AFFINE_IDENTITY_SHADER'] if args.identity_affine else []),*(['-DMP_UNLIT_AFFINE_SHADER'] if args.unlit_affine else []),*(['-DMP_BANNER_CAPTURE'] if args.banner_capture else []),*(['-DMP_AUDIO_HLE_TEST'] if args.audio_hle else []),*(['-DMP_BOOTMODE'] if args.boot else []),*(['-DMP_PROFILE_FRESH'] if args.profile=='fresh' else []),*(['-DMP_PROFILE_SLIPPI'] if args.profile=='slippi' else []),*(['-DMP_PROFILE_SLIPPI'] if args.profile=='slippi' else []),*includes,*(['-I'+str(sdk/'portlibs/3ds/include')] if src.name in ('jpeg_still.c','slippi_stream.c') else []),'-c',src,'-o',obj])
         objects.append(obj)
-    # cfl-mii (port/3ds/third_party/cfl-mii, a git submodule): the Group list's Mii heads (mii_icon.c). Its vertex
+    # cfl-mii (references/cfl-mii, fetched by tools/bootstrap.py): the Group list's Mii heads (mii_icon.c). Its vertex
     # shader goes in as a header it includes (vshader_shbin.h).
-    cfl=ROOT/'port/3ds/third_party/cfl-mii'
-    if not (cfl/'source/cfl_mii.c').is_file():raise SystemExit('cfl-mii is missing: git submodule update --init port/3ds/third_party/cfl-mii')
+    cfl=ROOT/'references/cfl-mii'
+    if not (cfl/'source/cfl_mii.c').is_file():raise SystemExit('cfl-mii is missing: run python tools/bootstrap.py')
     cfl_out=out/'cfl';cfl_out.mkdir(exist_ok=True)
     run([ROOT/'.toolchain/bin'/('picasso'+EXE),'-o',cfl_out/'vshader.shbin',cfl/'source/vshader.v.pica'])
     blob=(cfl_out/'vshader.shbin').read_bytes()

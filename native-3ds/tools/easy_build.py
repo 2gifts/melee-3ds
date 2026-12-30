@@ -324,7 +324,8 @@ class Build:
                 break
             # A pinned source checkout from an interrupted run: fetch it again.
             text = '\n'.join(last_log_lines(40))
-            broken = [p for p in ('upstream/melee', 'references/citro3d', 'references/3dstools', 'references/picasso')
+            broken = [p for p in ('upstream/melee', 'references/citro3d', 'references/cfl-mii', 'references/3dstools',
+                                  'references/picasso')
                       if str(Path(p)) in text or p in text]
             dropped = hint_for(text) is not None and 'connection dropped' in hint_for(text)
             if attempt == 2 or not (broken or dropped):

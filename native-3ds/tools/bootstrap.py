@@ -94,6 +94,8 @@ def main():
     # (tools/async_renderqueue.py checks the source's hash).
     tools = json.loads((ROOT/"toolchain.lock.json").read_text())
     checkout(tools["citro3d_repository"],tools["citro3d_commit"],ROOT/"references/citro3d")
+    # The Mii heads in the Group list (port/3ds/mii_icon.c) are drawn with cfl-mii.
+    checkout(tools["cfl_mii_repository"],tools["cfl_mii_commit"],ROOT/"references/cfl-mii")
     if not (args.portable_windows or args.portable_linux):
         print("Pinned Melee source ready. Use devkitPro 3ds-dev to build.")
         return

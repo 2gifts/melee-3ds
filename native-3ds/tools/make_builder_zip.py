@@ -46,6 +46,9 @@ def main():
     names = git('ls-files', '-z', '--', '.').split('\0')
     if args.allow_dirty:
         names += git('ls-files', '-z', '--others', '--exclude-standard', '--', '.').split('\0')
+    submodules = [n for n in names if n and (ROOT/n).is_dir()]
+    if submodules:
+        raise SystemExit(f'Git submodules would be left out of the zip; fetch them in tools/bootstrap.py: {submodules}')
     names = sorted({n for n in names if n and (ROOT/n).is_file() and n not in NOT_SHIPPED})
     bad = [n for n in names if Path(n).suffix.lower() in FORBIDDEN]
     if bad:

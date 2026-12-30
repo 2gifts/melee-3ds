@@ -101,9 +101,9 @@ The original RNG and spline routines are from the pinned doldecomp/melee checkou
 
 ## cfl-mii
 
-https://github.com/jamesrhg/cfl-mii (git submodule at `port/3ds/third_party/cfl-mii`, commit `b85be4d`)
+https://github.com/braxtonhall/cfl-mii (commit `0f0710f`; originally by jamesrhg, up to commit `b85be4d`)
 
 A reimplementation of the 3DS CFL Mii head renderer for libctru and citro3d. The repository has no license
 file. The game uses it to draw the Mii heads of the hosts in the Group list (`port/3ds/mii_icon.c`; built by
-`tools/build_game.py`). It reads the console's own `CFL_Res.dat` at run time.
-That file is not part of this repository.
+`tools/build_game.py`). Neither this repository nor the builder download includes it: `tools/bootstrap.py`
+fetches it. It reads the console's own `CFL_Res.dat` at run time, which is not part of this repository either.
