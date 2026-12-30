@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 /* port/3ds/slippi/slippi_bridge.c */
 int slippi_net_start(const char *opponent_code);
@@ -54,6 +55,7 @@ static SlippiUiView ui;
 static int started, sent, games, ckind = -1, color, lock_ckind, lock_color, stage = -1, alt;
 static int user_loaded, history_loaded, frame, pending_start, pending_cancel, sfx;
 static int in_match;          /* from both locked in to the end of the game */
+static int notice_wait;       /* frames before a button closes a new notice */
 static unsigned stage_used;   /* stages drawn from the pool this connection */
 static char history[SLIPPI_HISTORY_MAX][SLIPPI_CODE_MAX + 1];
 
@@ -217,6 +219,7 @@ static void stop(int phase)
     ui.locked = ui.need_stage = ui.chose_stage = 0;
     ui.hold_z = 0;
     ui.phase = phase;
+    ui.notice = SLIPPI_NOTICE_NONE;
     ui.opponent_name[0] = ui.opponent_code[0] = 0;
     games = 0;
     stage_used = 0;
@@ -226,12 +229,90 @@ static void stop(int phase)
     changed();
 }
 
+/* The shared page's network state: 7 is wireless switched off. */
+static int wireless_off(void)
+{
+#ifdef MP_SMOKE_TEST
+    /* Azahar's wireless is always on. */
+    if (access("sdmc:/3ds/melee/test-wireless-off", F_OK) == 0) return 1;
+#endif
+    return OS_SharedConfig->network_state == 7;
+}
+
+/* Not connected: no access point set up, none in range, or still joining.
+ * ACU_GetStatus is 3 once connected, 1 when not. ACU_GetWifiStatus (the access
+ * point's slot) fails instead of answering 0 when there is none: it is just
+ * logged. The network may not have started, so this opens the service itself.
+ * If the console cannot say, the search is left to report any problem. */
+static int wifi_missing(void)
+{
+    u32 status = 0, slot = 0;
+    Result rc, slot_rc;
+    char line[128];
+#ifdef MP_SMOKE_TEST
+    /* Azahar's Wi-Fi is always connected. */
+    if (access("sdmc:/3ds/melee/test-wifi-missing", F_OK) == 0) return 1;
+#endif
+    if (R_FAILED(acInit())) return 0;
+    rc = ACU_GetStatus(&status);
+    slot_rc = ACU_GetWifiStatus(&slot);
+    acExit();
+    snprintf(line, sizeof line, "Slippi UI: Wi-Fi status %lu (0x%08lx), slot %lu (0x%08lx), network state %u\n",
+             (unsigned long) status, (unsigned long) rc, (unsigned long) slot, (unsigned long) slot_rc,
+             (unsigned) OS_SharedConfig->network_state);
+    mp_native_log(line);
+    return R_SUCCEEDED(rc) && status != 3;
+}
+
+/* Why this console is offline, or SLIPPI_NOTICE_NONE. */
+static int offline(void)
+{
+    if (wireless_off()) return SLIPPI_NOTICE_WIRELESS;
+    return wifi_missing() ? SLIPPI_NOTICE_WIFI : SLIPPI_NOTICE_NONE;
+}
+
+/* A dialog on the top screen (online_mode.c), until a button closes it
+ * (slippi_ui_pad). It is an error like any other underneath, so the bottom
+ * screen says the same and its CLEAR ERROR closes it too. */
+static void open_notice(int kind)
+{
+    static const char *const text[] = {
+        "", "Please enable wireless and try again", "Please connect to Wi-Fi and try again",
+        "Wi-Fi connection lost. Connect and try again.",
+    };
+    ui.notice = kind;
+    notice_wait = 20;
+    copy(ui.error, sizeof ui.error, text[kind]);
+    ui.phase = SLIPPI_PHASE_ERROR;
+    sfx |= SFX_ERROR;
+    changed();
+}
+
+static void clear_error(void)
+{
+    ui.notice = SLIPPI_NOTICE_NONE;
+    ui.phase = SLIPPI_PHASE_IDLE;
+    ui.error[0] = 0;
+    changed();
+}
+
+int slippi_ui_notice(char *out, int len)
+{
+    copy(out, (size_t) len, ui.notice ? ui.error : "");
+    return ui.notice;
+}
+
 static void begin_search(const char *code)
 {
+    int kind;
     copy(ui.target, sizeof ui.target, code);
     /* slippi_net_start reads config.ini: let a setting just changed land. */
     mp_native_card_sync();
     save_history(code);
+    if ((kind = offline()) != SLIPPI_NOTICE_NONE) {
+        open_notice(kind);
+        return;
+    }
     lock_ckind = ckind;
     lock_color = color;
     ui.locked = 1;
@@ -529,10 +610,18 @@ int slippi_ui_local_port(void)
 
 static void update_net(void)
 {
-    int st = slippi_net_status();
+    int st = slippi_net_status(), kind;
     if (st != ui.net_status) {
         ui.net_status = st;
         changed();
+    }
+    /* It ended because this console is offline: say so, whatever the error.
+     * An opponent who left, or lost their own connection, is not that. */
+    if ((st == 4 || st == 5) && (kind = offline()) != SLIPPI_NOTICE_NONE) {
+        mp_native_log("Slippi UI: this console went offline\n");
+        stop(SLIPPI_PHASE_ERROR);
+        open_notice(kind == SLIPPI_NOTICE_WIRELESS ? kind : SLIPPI_NOTICE_LOST);
+        return;
     }
     switch (st) {
     case 4:
@@ -592,6 +681,7 @@ int slippi_ui_css(int packed, int trigger, int held)
         changed();
     }
     load_user();
+    if (notice_wait) notice_wait--;
     if (++frame % 15 == 0) {
         ui.spinner ^= 1;
         changed();
@@ -623,10 +713,8 @@ int slippi_ui_css(int packed, int trigger, int held)
             stop(SLIPPI_PHASE_IDLE);
             sfx |= SFX_BACK;
         } else if (ui.phase == SLIPPI_PHASE_ERROR) {
-            ui.phase = SLIPPI_PHASE_IDLE;
-            ui.error[0] = 0;
+            clear_error();
             sfx |= SFX_BACK;
-            changed();
         }
     }
     if (pending_start) {
@@ -708,6 +796,12 @@ void slippi_ui_event(int event, int arg)
         changed();
         break;
     }
+}
+
+int slippi_ui_account(void)
+{
+    struct stat st;
+    return stat(USER_PATH, &st) == 0;
 }
 
 /* Every engine frame, before aptMainLoop. Shutting the lid during a game does
@@ -878,24 +972,33 @@ static void move_key(int dx, int dy)
 unsigned slippi_ui_pad(unsigned held, unsigned gc, int *zero_sticks)
 {
     enum { DIRS = KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN | KEY_CPAD_LEFT | KEY_CPAD_RIGHT };
-    static unsigned previous, repeat, swallow;
-    static int was_code;
-    unsigned down = held & ~previous;
+    static unsigned previous, previous_gc, repeat, swallow;
+    static int was_taken;
+    unsigned down = held & ~previous, down_gc = gc & ~previous_gc;
     if ((held & DIRS) && (held & DIRS) == (previous & DIRS)) {
         if (++repeat > 20 && repeat % 5 == 0) down |= held & DIRS;
     } else {
         repeat = 0;
     }
     previous = held;
+    previous_gc = gc;
     *zero_sticks = 0;
-    if (was_code && ui.page != SLIPPI_PAGE_CODE) {
-        /* Leaving the keyboard: what is still held (B, A on OK, START)
+    if (was_taken && ui.page != SLIPPI_PAGE_CODE && !ui.notice) {
+        /* Leaving the keyboard or a notice: what is still held (B, A on OK, START)
          * reaches the CSS only after a release. */
         swallow = gc;
     }
-    was_code = ui.page == SLIPPI_PAGE_CODE;
+    was_taken = ui.page == SLIPPI_PAGE_CODE || ui.notice;
     swallow &= gc;
     gc &= ~swallow;
+    if (ui.notice) {
+        if (!notice_wait && (down_gc & (GC_A | GC_B | GC_START | GC_Z))) {
+            clear_error();
+            sfx |= down_gc & GC_B ? SFX_BACK : SFX_FORWARD;
+        }
+        *zero_sticks = 1;
+        return 0;   /* nor while a notice is up */
+    }
     if (ui.page == SLIPPI_PAGE_CODE) {
         if (down & (KEY_DUP | KEY_CPAD_UP)) move_key(0, -1);
         if (down & (KEY_DDOWN | KEY_CPAD_DOWN)) move_key(0, 1);

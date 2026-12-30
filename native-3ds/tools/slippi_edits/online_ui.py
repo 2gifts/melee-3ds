@@ -61,6 +61,15 @@ MENU_CODE = r'''
 static u16 mp_slippi_online_descriptions[8] = { 0x645, 0x646, 0x647, 0x64B, 0x64C, 0x648, 0x649, 0x64A };
 void mp_slippi_online_menu_think(HSD_GObj* gp);
 
+/* Online Play is shown: an account and Slippi's menu files (its label and the
+ * Online submenu) are on the SD card. Read when the menu loads, not each time
+ * the 1P menu asks what it shows. */
+static int mp_slippi_available;
+static void mp_slippi_menu_scene(void)
+{
+    mp_slippi_available = mp_platform_slippi_account() && mp_platform_slippi_menu_files();
+}
+
 void mp_slippi_menu_prepare(void)
 {
     if (!mp_platform_slippi_menu_files()) {
@@ -121,29 +130,27 @@ FIXES = {
          'static GameMode modes[] = {\n', 1),
     ],
     'melee/mn/mnmain.c': [
-        # ShowHidden1pOption (802299c4): the hidden 1P entry is Online Play.
+        # ShowHidden1pOption (802299c4): the hidden 1P entry is Online Play. It
+        # stays hidden without a Slippi account or Slippi's menu files.
         ('    if (menu_kind == MENU_KIND_1P && selection == SEL_1P_2) {\n        return false;\n',
-         '    if (menu_kind == MENU_KIND_1P && selection == SEL_1P_2) {\n        return true;\n', 1),
+         '    if (menu_kind == MENU_KIND_1P && selection == SEL_1P_2) {\n        return mp_slippi_available;\n', 1),
+        ('        HSD_SisLib_803A62A0(3, "SdToy.dat", "SIS_ToyData");\n        gm_801BA8FC();\n',
+         '        HSD_SisLib_803A62A0(3, "SdToy.dat", "SIS_ToyData");\n'
+         '        mp_slippi_menu_scene();\n        gm_801BA8FC();\n', 1),
         # OnlineModeOptionSelected (8022d88c). Slippi opens its Online submenu
         # first; Direct is the only mode this port supports.
         ('        case SEL_1P_TRAINING:\n',
          '        case SEL_1P_2:\n'
          '            sfxForward();\n'
-         '            if (mp_platform_slippi_menu_files()) {\n'
-         '                mp_slippi_menu_prepare();\n'
-         '                mn_804D6BC8.cooldown = 5;\n'
-         '                mn_804A04F0.prev_menu = mn_804A04F0.cur_menu;\n'
-         '                mn_804A04F0.cur_menu = 8;\n'
-         '                mn_804A04F0.hovered_selection = 2;\n'
-         '                HSD_GObj_80390CD4(mn_8022B3A0(1));\n'
-         '                HSD_GObjFree(HSD_GObj_CurrentInvokedProcGObj);\n'
-         '                temp_r3_2 = HSD_GObj_SetupProc(GObj_Create(0, 1, 0x80), mp_slippi_online_menu_think, 0);\n'
-         '                temp_r3_2->flags_3 = HSD_GObj_804D783C;\n'
-         '            } else {\n'
-         '                data = gm_GetCurrentSceneExitData();\n'
-         '                data->pending_mode = GM_HANYU_CSS;\n'
-         '                gm_801A4B60();\n'
-         '            }\n'
+         '            mp_slippi_menu_prepare();\n'
+         '            mn_804D6BC8.cooldown = 5;\n'
+         '            mn_804A04F0.prev_menu = mn_804A04F0.cur_menu;\n'
+         '            mn_804A04F0.cur_menu = 8;\n'
+         '            mn_804A04F0.hovered_selection = 2;\n'
+         '            HSD_GObj_80390CD4(mn_8022B3A0(1));\n'
+         '            HSD_GObjFree(HSD_GObj_CurrentInvokedProcGObj);\n'
+         '            temp_r3_2 = HSD_GObj_SetupProc(GObj_Create(0, 1, 0x80), mp_slippi_online_menu_think, 0);\n'
+         '            temp_r3_2->flags_3 = HSD_GObj_804D783C;\n'
          '            break;\n'
          '        case SEL_1P_TRAINING:\n', 1),
         # Online submenu: only Direct (index 2) is available.

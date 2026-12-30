@@ -265,7 +265,7 @@ static void run_session(void)
     if (slippi_mm_parse_url(cfg->mm_url, &url) != 0) { sp_log("mm: bad mm_url"); set_error("Bad mm_url in config.ini"); return; }
     if (resolve(url.host, &server) != 0) {
         sp_log("mm: cannot resolve %s", url.host);
-        set_error("Cannot resolve the matchmaking server");
+        set_error("Cannot find Slippi's server. Check your internet connection");
         return;
     }
     server.port = (enet_uint16)url.port;
@@ -434,7 +434,7 @@ void slippi_mm_join(void)
 static void begin(void)
 {
     slippi_state *g = &g_slippi;
-    if (slippi_create_host() != 0) { mm_fail("Failed to create mm client"); return; }
+    if (slippi_create_host() != 0) { mm_fail("Cannot open a connection. Check your Wi-Fi"); return; }
     g->host->intercept = on_datagram;
     memset(&job, 0, sizeof(job));
     memset(&stun, 0, sizeof(stun));

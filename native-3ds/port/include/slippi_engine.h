@@ -91,6 +91,11 @@ int mp_slippi_sss_alt_mode(void);
 /* Slippi's patched menu files are installed (Online submenu, descriptions). */
 int mp_platform_slippi_menu_files(void);
 int mp_platform_slippi_has_file(const char* name);
+/* A Slippi account (user.json) is on the SD card: Online Play is hidden without one,
+ * and without the menu files above. */
+int mp_platform_slippi_account(void);
+/* The dialog the online CSS shows (0 none) and its words: this console is offline. */
+int mp_platform_slippi_ui_notice(char* out, int len);
 int mp_slippi_css_quiet(void);
 void mp_slippi_css_title(void* matanim);
 void mp_slippi_menu_prepare(void);

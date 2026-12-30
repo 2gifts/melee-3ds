@@ -1,6 +1,6 @@
 /* The lid during online play (slippi_ui.c, lid.c) against a mocked console
  * and connection (tools/test_slippi_lid.py). */
-enum { KEY_A, KEY_B, KEY_CPAD_DOWN, KEY_CPAD_LEFT, KEY_CPAD_RIGHT, KEY_CPAD_UP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT, KEY_DUP, KEY_L, KEY_R, KEY_START, KEY_X, KEY_ZL, KEY_ZR };
+enum { KEY_A = 1 << 0, KEY_B = 1 << 1, KEY_CPAD_DOWN = 1 << 2, KEY_CPAD_LEFT = 1 << 3, KEY_CPAD_RIGHT = 1 << 4, KEY_CPAD_UP = 1 << 5, KEY_DDOWN = 1 << 6, KEY_DLEFT = 1 << 7, KEY_DRIGHT = 1 << 8, KEY_DUP = 1 << 9, KEY_L = 1 << 10, KEY_R = 1 << 11, KEY_START = 1 << 12, KEY_X = 1 << 13, KEY_ZL = 1 << 14, KEY_ZR = 1 << 15 };
 #include "../port/3ds/slippi/slippi_ui.c"
 #include "../port/3ds/lid.c"
 #include <assert.h>
@@ -36,12 +36,19 @@ Result NDMU_EnterExclusiveState(ndmExclusiveState s)
 Result NDMU_LeaveExclusiveState(void) { assert(ndm_open && ndm_entered && !ndm_locked); ndm_entered = 0; return 0; }
 Result NDMU_LockState(void) { assert(ndm_entered && !ndm_locked); if (ndm_fails == 3) return -1; ndm_locked = 1; call('w'); return 0; }
 Result NDMU_UnlockState(void) { assert(ndm_locked); ndm_locked = 0; call('W'); return 0; }
+static int ac_open, ac_fails; /* 1 init, 2 the question fails */
+static u32 wifi_status = 3, wifi_slot = 1;
+Result acInit(void) { if (ac_fails == 1) return -1; ac_open++; return 0; }
+void acExit(void) { assert(ac_open); ac_open--; }
+Result ACU_GetStatus(u32 *out) { assert(ac_open); if (ac_fails == 2) return -1; *out = wifi_status; return 0; }
+Result ACU_GetWifiStatus(u32 *out) { assert(ac_open); *out = wifi_slot; return wifi_status == 3 ? 0 : -1; } /* as on hardware */
 int slippi_net_start(const char *code) { (void) code; call('C'); status = 1; return 0; }
 void slippi_net_stop(void) { call('D'); status = 0; }
 int slippi_net_status(void) { return status; }
 int slippi_net_remote_ready(void) { return remote_ready; }
 
 slippi_state g_slippi;
+osSharedConfig_s shared_config;
 const short slippi_ui_key_rects[SLIPPI_KEYS][4];
 void mp_native_log(const char *text) { (void) text; }
 void mp_native_card_sync(void) {}
@@ -116,6 +123,48 @@ static void press_home(void)
     serial = ui.serial;
     frames(1); assert(!ui.home_note && ui.serial != serial);
     expect("");
+}
+
+/* Frames of the character select with these buttons held: what reaches it. */
+static unsigned pad(unsigned gc)
+{
+    int sticks;
+    unsigned got = slippi_ui_pad(0, gc, &sticks);
+    assert(!ui.notice || (sticks && !got));
+    return got;
+}
+/* A dialog is up, the connection closed, HOME and sleep as usual; it stays
+ * for a moment, then a press closes it without reaching the character select,
+ * and a search works again. */
+static void notice(int kind, unsigned button)
+{
+    char text[64];
+    int n;
+    assert(slippi_ui_notice(text, sizeof text) == kind && text[0]);
+    assert(ui.phase == SLIPPI_PHASE_ERROR && !ui.locked && !started);
+    frames(1); calls[0] = 0;
+    assert(!home_off);
+    pad(button); pad(0); assert(ui.notice == kind); /* too soon */
+    for (n = 0; n < 30; n++) { pad(0); assert(!(slippi_ui_css(1, 0, 0) & (SLIPPI_UI_LOCKED | SLIPPI_UI_START))); }
+    assert(ui.notice == kind);
+    pad(GC_X); assert(ui.notice == kind);
+    assert(!pad(button) && !ui.notice && ui.phase == SLIPPI_PHASE_IDLE && !ui.error[0]);
+    assert(!pad(button)); /* still held */
+    pad(0); assert(pad(button) == button); pad(0);
+    assert(!slippi_ui_notice(text, sizeof text) && !text[0]);
+    shared_config.network_state = 2; wifi_status = 3;
+    go_online();
+    slippi_ui_event(SLIPPI_UI_EV_LEAVE, 0); frames(1); calls[0] = 0;
+}
+static void confirm_offline(void)
+{
+    slippi_ui_event(SLIPPI_UI_EV_CSS_ENTER, 0);
+    css();
+    strcpy(ui.typed, "ABCD#123");
+    slippi_ui_confirm();
+    assert(ui.page == SLIPPI_PAGE_CSS && !strcmp(history[0], "ABCD#123")); /* offered again */
+    assert(css() & SFX_ERROR);
+    expect(""); /* no connection was opened */
 }
 
 int main(void)
@@ -206,6 +255,47 @@ int main(void)
     home_pressed = 1; frames(1); assert(ui.home_note);
     lid_open = 0; idle_and_asleep(); lid_open = 1;
     assert(!home_off && !ui.home_note);
+
+    /* Only the switched-off state is "off". */
+    for (page = 0; page < 8; page++) {
+        shared_config.network_state = (u8) page;
+        assert(wireless_off() == (page == 7));
+    }
+    shared_config.network_state = 2;
+    /* Anything but connected (3) counts, whatever the slot says; a console
+     * that cannot answer does not. */
+    for (wifi_status = 0; wifi_status < 4; wifi_status++) {
+        assert(wifi_missing() == (wifi_status != 3));
+        assert(!ac_open);
+    }
+    wifi_status = 0;
+    for (ac_fails = 1; ac_fails <= 2; ac_fails++) assert(!wifi_missing() && !ac_open);
+    ac_fails = 0; wifi_status = 3;
+    assert(!slippi_ui_account());   /* no sdmc: here */
+
+    /* Searching while offline: a dialog instead. */
+    shared_config.network_state = 7; wifi_status = 1;
+    confirm_offline(); notice(SLIPPI_NOTICE_WIRELESS, GC_A);
+    wifi_status = 1;
+    confirm_offline(); notice(SLIPPI_NOTICE_WIFI, GC_B);
+    /* The bottom screen's CLEAR ERROR closes it too. */
+    wifi_status = 1; confirm_offline();
+    slippi_ui_cancel(); css(); assert(!ui.notice && ui.phase == SLIPPI_PHASE_IDLE);
+    wifi_status = 3;
+    /* The Wi-Fi goes during a search, in the lobby, or in a match (the dialog
+     * waits for the character select). */
+    search(); status = 4; wifi_status = 1; css(); notice(SLIPPI_NOTICE_LOST, GC_START);
+    search(); status = 4; shared_config.network_state = 7; css(); notice(SLIPPI_NOTICE_WIRELESS, GC_A);
+    go_online(); status = 5; wifi_status = 1; css(); notice(SLIPPI_NOTICE_LOST, GC_Z);
+    start_match();
+    slippi_ui_event(SLIPPI_UI_EV_MATCH, 0); status = 5; wifi_status = 1; frames(5); assert(!ui.notice);
+    slippi_ui_event(SLIPPI_UI_EV_RESULT, 0); slippi_ui_event(SLIPPI_UI_EV_CSS_ENTER, 0); css();
+    notice(SLIPPI_NOTICE_LOST, GC_A);
+    /* Still online: the opponent left, or the search's own error. */
+    remote_ready = 0;
+    go_online(); status = 5; css(); assert(!ui.notice && ui.phase == SLIPPI_PHASE_IDLE); frames(1); expect("DHWS");
+    search(); status = 4; css(); assert(!ui.notice && ui.phase == SLIPPI_PHASE_ERROR); frames(1); expect("DHWS");
+    slippi_ui_cancel(); css(); assert(ui.phase == SLIPPI_PHASE_IDLE);
 
     /* The Wi-Fi cannot be held: play goes on, and nothing is left open. */
     for (ndm_fails = 1; ndm_fails <= 3; ndm_fails++) {

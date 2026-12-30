@@ -85,11 +85,11 @@ def main():
     ap.add_argument('--show', action='store_true')
     ap.add_argument('--icon', type=int, default=None, help='CSS icon for our fighter (default Fox)')
     ap.add_argument('--no-peer', action='store_true', help='only the menus, no fake opponent')
-    ap.add_argument('--no-account', action='store_true', help='without user.json (the missing-account texts)')
+    ap.add_argument('--no-account', action='store_true', help='without user.json: only the 1P menu, which must not show Online Play')
     ap.add_argument('--match-seconds', type=float, default=40)
     ap.add_argument('--pick-kind', type=int, default=None, help='SSS: stage kind to pick (default: printed list, first)')
     ap.add_argument('--frozen', action='store_true', help='SSS: press Z (frozen Stadium) before picking')
-    ap.add_argument('--vanilla-menus', action='store_true', help='without the Slippi menu files')
+    ap.add_argument('--vanilla-menus', action='store_true', help='without the Slippi menu files: only the 1P menu, which must not show Online Play')
     ap.add_argument('--buttons', action='store_true', help='type the code with the buttons, not touch')
     ap.add_argument('--title-scan', action='store_true', help='capture the CSS title at frames 0-23')
     ap.add_argument('--games', type=int, default=1, help='2: the 3DS quits game 1 (LRAS), picks the stage, plays game 2')
@@ -186,12 +186,13 @@ def main():
             select.act(0x4, 2)   # D-pad down
             select.act(frames=12)
         capture('menu-1p')
+        if args.no_account or args.vanilla_menus:
+            return   # Online Play is hidden: nothing further to open
         select.act(0x100, 2)
-        if not args.vanilla_menus:
-            # Slippi's Online submenu, Direct hovered.
-            select.act(frames=40)
-            capture('menu-online')
-            select.act(0x100, 2)
+        select.act(frames=40)
+        # Slippi's Online submenu, Direct hovered.
+        capture('menu-online')
+        select.act(0x100, 2)
         wait_scene(8, 8)
         select.act(frames=60)
         capture('css-idle')
