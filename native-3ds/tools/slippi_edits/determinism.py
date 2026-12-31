@@ -13,7 +13,34 @@ they live in tools/slippi/no_contract.txt and act on the IR
 (tools/fp_contract.py).
 """
 
+# Drawing sorts each list of particles (edge particles first, then by priority)
+# and leaves the list that way, so the next frame's particles run, and take
+# their random numbers, in an order that depends on whether the last frame was
+# drawn. The GameCube draws every frame; the 3DS does not, and two consoles skip
+# different ones. So the lists are sorted after every simulated frame
+# (online.py, gm_1A45.c), and the sort of a frame that is drawn finds nothing to
+# change. Links 0 to 2 are the ones efLib_render_callback draws.
+PARTICLE_SORT = """\
+void mp_particles_sort(void)
+{
+    HSD_Particle* all;
+    HSD_Particle* non_edge;
+    int link;
+    for (link = 0; link <= 2; link++) {
+        /* particleSort skips a list already sorted for this draw. Draws are
+         * numbered from 1, so 0 never hides the list from the next one. */
+        HSD_PSDisp_8040C360[link] = 1;
+        particleSort(link, 0, &all, &non_edge);
+    }
+}
+
+"""
+
 HAND = {
+    'sysdolphin/baselib/psdisp.c': [
+        ('void psDispParticles(u32 target_link, u32 sw)\n',
+         PARTICLE_SORT + 'void psDispParticles(u32 target_link, u32 sw)\n', 1),
+    ],
     # MSL's sinf/cosf read __four_over_pi_m1, which the console fills from
     # a static constructor (__sinit_trigf_c in .ctors). The port runs no
     # .ctors for the engine: initialise it statically with the same floats.

@@ -287,7 +287,25 @@ Remaining mismatches (`--all`), by area:
   emulated costs above that is roughly 1–1.5 ms per frame. Hardware numbers
   are in game.log (`FP: cost per 256 calls`).
 
-## 9. Open risks
+## 9. Particles and skipped draws
+
+Slippi sets the random seed at the start of every frame, and so does the port (`sync_rng_proc`, `online.c`). That only keeps
+consoles in step while they take the same random numbers, in the same order, for the rest of the frame.
+
+Particles did not. Drawing sorts each particle list (`particleSort`, `psdisp.c`) and leaves it sorted, and the next frame's
+particles run in that order. The GameCube draws every frame. The 3DS skips draws when it is behind, so two consoles could
+run the same particles in different orders. Each particle then got other random numbers, and the number of them taken in a
+frame differed until those particles were gone.
+
+`mp_particles_sort` (`tools/slippi_edits/determinism.py`) now sorts the lists after every simulated frame, drawn or not, in
+every mode. That is the GameCube's order, and the sort of a frame that is drawn changes nothing.
+
+- **Seen as:** only the seed differed between two consoles' records, never a position or a percent. Fighters and items do
+  nearly all their work before the particles in a frame, and the next frame sets the seed again.
+- **Test:** `tools/test_particle_order.py`. In the emulator, with one of two consoles slowed down, every random number and
+  its caller matched on both.
+
+## 10. Open risks
 
 * The census compares counts, not pairing: it cannot see which product a sum
   fuses or the order of a sum. MWCC's choices differ from clang's in patterns
