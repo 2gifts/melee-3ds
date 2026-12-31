@@ -9,8 +9,12 @@
 #ifndef MP_SLIPPI_RULES_H
 #define MP_SLIPPI_RULES_H
 
-/* Master switch (default 1) and one bit per code (default all set), so a
- * code can be compared with and without. Poke them from a debugger. */
+/* The codes of the match being played: one bit per code, chosen by the kind
+ * of match (mp_slippi_rules_set_mode). */
+extern volatile unsigned mp_slippi_rules_active;
+/* Master switch (default 1) and a mask (default all set) over the active
+ * codes, so a code can be compared with and without. Poke them from a
+ * debugger. */
 extern volatile unsigned mp_slippi_rules_enabled;
 extern volatile unsigned mp_slippi_rules_mask;
 
@@ -33,11 +37,28 @@ extern volatile unsigned mp_slippi_rules_mask;
 #define MP_SR_LGL            (1u << 16) /* LGLExceededGameEnd (online only) */
 #define MP_SR_ONLINE_INIT    (1u << 17) /* InitOnlinePlay's held-A clear */
 #define MP_SR_STAGE_STATE    (1u << 18) /* Castle and Kongo Jungle statics (3.7.0) */
+#define MP_SR_ALL            ((1u << 19) - 1)
 
 static inline int mp_slippi_rule(unsigned bit)
 {
-    return mp_slippi_rules_enabled && (mp_slippi_rules_mask & bit) != 0;
+    return mp_slippi_rules_enabled &&
+           (mp_slippi_rules_active & mp_slippi_rules_mask & bit) != 0;
 }
+
+/* ---- the kind of match ---- */
+typedef enum {
+    MP_RULES_OFFLINE,        /* also outside matches */
+    MP_RULES_LOCAL_WIRELESS,
+    MP_RULES_SLIPPI,
+    MP_RULES_REPLAY,
+} MPRulesMode;
+/* The codes a kind of match runs (rules_by_mode.c). */
+unsigned mp_slippi_rules_for(MPRulesMode mode);
+/* Every match starts as an offline one (mp_slippi_rules_match_start); the
+ * replay and online drivers then set theirs, before the stage and fighters
+ * are created, and go back to offline at the match's exit. Never call it
+ * during a match: consoles would stop agreeing. */
+void mp_slippi_rules_set_mode(MPRulesMode mode);
 
 /* ---- per-match settings, set by the netplay coordinator ---- */
 /* Frozen Pokemon Stadium (alt_stage_mode / the SSS toggle byte that
@@ -48,7 +69,8 @@ int mp_slippi_rules_frozen_stadium(void);
  * 1 unranked, 2 direct, 3 teams, 4 party) and this machine's player index.
  * mode < 0 clears it (offline, replays). */
 void mp_slippi_rules_set_online(int mode, int local_player);
-/* gmvs match start (8016e748): InitOnlinePlay's per-match work. */
+/* gmvs match start (8016e748): offline codes unless a driver says otherwise,
+ * and InitOnlinePlay's per-match work. */
 void mp_slippi_rules_match_start(void);
 
 /* ---- hooks (see online_rules.py for the sites) ---- */

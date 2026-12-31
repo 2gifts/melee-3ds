@@ -888,6 +888,7 @@ void mp_slippi_online_start_melee(StartMeleeData* data)
     on.remote_index = on.local_index == 0 ? 1 : 0;
     /* Online-only gameplay codes (LGL, GAME! hold) and the frozen Stadium choice. */
     on.nplayers = mp_platform_group_players();
+    mp_slippi_rules_set_mode(on.nplayers > 0 ? MP_RULES_LOCAL_WIRELESS : MP_RULES_SLIPPI);
     mp_slippi_rules_set_online(on.nplayers > 0 ? 5 /* group play: no LGL */ : 2 /* DIRECT */, on.local_index);
     mp_slippi_rules_set_frozen_stadium(on.block[BLOCK_SIZE + 6]);
     delay = on.block[BLOCK_SIZE + 5];
@@ -943,6 +944,7 @@ void mp_slippi_online_match_exit(void)
         return;
     }
     mp_slippi_record_online_end();
+    mp_slippi_rules_set_mode(MP_RULES_OFFLINE);
     mp_slippi_rules_set_online(-1, 0);
     mp_slippi_rules_set_frozen_stadium(0);   /* offline Stadium transforms again */
     logf_("Slippi online: match exit after %d frames, %d waits for the opponent, desync %d\n", (int) on.frames,

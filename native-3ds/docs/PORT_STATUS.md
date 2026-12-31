@@ -10,34 +10,24 @@ Performance depends on the scene. With 3D on, 1v1 matches run at 60 FPS on most 
 
 Known limits:
 
-- One human player; up to four fighters using CPU opponents. No local wireless, online play, or rollback.
+- One human player per console; up to four fighters using CPU opponents. [Local wireless](GROUP_PLAY.md) and [Slippi Direct](slippi/SLIPPI_BETA.md) (beta) connect several consoles. There is no rollback.
 - Saves use a virtual memory card on the SD card (Dolphin-compatible `.gci` files). There are two builds: everything unlocked, or a fresh save that unlocks fighters, stages, trophies and events through play. Replay recording is not supported.
 - Optional movies are skipped. Some materials, shadows, and other effects are simplified or approximate.
 - Single-player modes have been swept in the emulator: every Classic round, Adventure stage and cutscene, event, Stadium mode, ending, trophy, stage and costume. They have had less hardware testing than Versus and Training, and full compatibility is not guaranteed.
 - New 2DS XL has no stereoscopic display and has not been physically tested with this port.
 
-## TODO: decide whether Slippi's gameplay rules apply offline
+## Slippi's gameplay rules, by mode
 
-**Decision needed.** Slippi's gameplay rules are currently on in every build made from this branch (unlocked, fresh and Slippi), in offline matches as well as online. Offline play therefore differs from original Melee in more than the UCF input fixes described above. The main differences are:
+Slippi changes some of Melee's gameplay. Which of its rules apply depends on the kind of match, in every build:
 
-- **Neutral spawns:** players start at fixed, even positions instead of the stage's own starting points (not in Training or Target Test).
-- **No wobbling:** in singles, the fourth separate hit from Ice Climbers during a grab breaks the grab.
-- **No freeze glitch:** the Ice Climbers' freeze glitch is disabled.
-- **Off-screen damage:** it depends on the stage's fixed camera limits, not on what the camera is showing (never in Home-Run Contest).
-- **Smaller consistency changes:** Whispy Woods ignores KO'd fighters when choosing which way to blow, and screen KO falls, Pokémon Stadium's screen and loading, and some stage and fighter setup follow Slippi's versions.
+- **Slippi online and Slippi replays:** all of them, since both sides must simulate the same game.
+- **Local wireless:** only the rules that keep the consoles in step, such as off-screen damage that does not depend on the camera. Slippi's gameplay choices are off: wobbling and the freeze glitch work, and players start at the stage's own starting points.
+- **Offline:** neither of those. Spawns, wobbling, the freeze glitch, off-screen damage, Whispy Woods and Pokémon Stadium's screen and loading follow the original game.
 
-Online matches and Slippi replays need these rules: both players must simulate the same game.
+UCF is on everywhere, as described above. A few fixes that only clear leftover memory are on everywhere too.
 
-**Local wireless multiplayer needs some of them too**, although its matches are not online ones. It must keep off-screen damage in particular: the original test asks whether a fighter is outside the live camera's view, which can differ between consoles, so they could disagree about damage and desync. The same goes for the other rules that stop the camera or rendering from affecting the match, such as screen KO falls and Pokémon Stadium's screen. Neutral spawns and the wobbling rule are different: they are gameplay choices, and only need to be the same on every console.
+Screen KO falls and the fighters' bone matrices follow Slippi's versions everywhere too, offline included. The originals take part of their result from what was drawn. The 3DS skips some draws and leaves out the fighters' shadows, so the originals would not reliably match the GameCube here.
 
-The ledge-grab limit message and the clearing of a held A at match start already apply online only.
-
-Options:
-
-1. Keep the rules on everywhere, and describe the difference to players.
-2. Use the gameplay choices (neutral spawns, wobbling, freeze glitch) only online and in replays, and keep the rules that prevent desyncs on everywhere, or at least in every match between consoles.
-3. As option 2, but also keep the gameplay choices on offline in the Slippi build, for practice under online rules.
-
-For options 2 and 3, the rules must be on from match setup to the last simulated frame of every online match, or the two consoles can desync. Do not use "is this an online match" as the only test: it would turn off the desync protection in local wireless. Check each rule before turning it off anywhere. The switches are in `port/engine/slippi/rules.c` and `port/include/slippi_rules.h`; [Slippi gameplay codes in the port](slippi/rules.md) lists every rule.
+[Slippi gameplay codes in the port](slippi/rules.md) lists every rule and its modes.
 
 The repository remains available for community study and further work. No additional optimization work or release schedule is currently planned.

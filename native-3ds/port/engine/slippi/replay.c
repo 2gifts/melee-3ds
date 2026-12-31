@@ -30,6 +30,7 @@
 #include <sysdolphin/baselib/gobjproc.h>
 #include <sysdolphin/baselib/random.h>
 #include <slippi_engine.h>
+#include <slippi_rules.h>
 
 _Static_assert(sizeof(StartMeleeData) == 0x138, "game info block layout");
 
@@ -488,6 +489,7 @@ void mp_slippi_replay_start_melee(StartMeleeData* data)
     if (!mp_slippi_replay_on()) {
         return;
     }
+    mp_slippi_rules_set_mode(MP_RULES_REPLAY);
     /* The block is the console layout, which the big-endian engine shares.
      * Its pause and match callbacks (0x38..0x5B) are console addresses. */
     memcpy(data, blob + 8, sizeof(StartMeleeData));
@@ -675,6 +677,7 @@ void mp_slippi_replay_match_exit(void)
         return;
     }
     finished = 1;
+    mp_slippi_rules_set_mode(MP_RULES_OFFLINE);
     out_end();
     mp_platform_log("SLIPPI REPLAY DONE\n");
 }

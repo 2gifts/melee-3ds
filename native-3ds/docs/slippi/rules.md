@@ -10,16 +10,44 @@ It also enables the "Recommended" ones by default (`references/slippi-ssbm-asm/n
 
 Every replay in `Documents/Slippi` carries its code list (event 0x3D). The list was dumped and each injection address mapped to its source file. The codes that change the simulation are reproduced as C, at the decomp function the injection address falls in.
 
-- **Code:** `port/engine/slippi/rules.c` (helpers), `port/include/slippi_rules.h` (switches, setters), `tools/slippi_edits/online_rules.py` (call sites).
+- **Code:** `port/engine/slippi/rules.c` (helpers), `port/engine/slippi/rules_by_mode.c` (which codes run in which mode), `port/include/slippi_rules.h` (switches, setters), `tools/slippi_edits/online_rules.py` (call sites).
 - **UCF 0.84:** the port's own `port/engine/ucf.c` (hooks in `tools/offline_overlays.py`), corrected here.
 - **Reference:** Melee Unlocked's Source Port (GPL-3.0-or-later; `melee-native.patch`, `shim/mu_online_rules.c`, `mu_gecko.c`, `mu_replay.c`) for the call-site structure. Slippi's ASM (and a disassembly of the DOL, and of the binary codes recorded in the replays) is the ground truth.
+
+## Which codes run in each mode
+
+`mp_slippi_rules_for` (`port/engine/slippi/rules_by_mode.c`) gives the set for a kind of match; `tools/test_slippi_rules.py` checks every code in every mode.
+
+| Codes | `MP_SR_*` | Slippi, replays | Local wireless | Offline |
+|---|---|---|---|---|
+| UCF 0.84 | `UCF` | on | on | on |
+| Neutral spawns, no wobbling, freeze glitch fix | `NEUTRAL_SPAWN`, `WOBBLE`, `FREEZE_GLITCH` | on | off | off |
+| Ledge-grab limit message | `LGL` | on (online matches only) | off | off |
+| Off-screen damage | `OFFSCREEN` | on | on | off |
+| Whispy, FD background, Stadium monitor | `WHISPY`, `FD_BG`, `PS_MONITOR` | on | on | off |
+| Stadium file loading | `PS_LOAD` | on | on | off |
+| Clearing a held A | `ONLINE_INIT` | on (online matches only) | on | off |
+| Clear old player and stage data, Castle and Kongo statics | `INIT_PLAYER`, `INIT_STAGE`, `STAGE_STATE` | on | on | on |
+| Frozen Stadium | `PS_FROZEN` | on | on | on, but its setting is cleared after every online match |
+| Screen KO falls, dynamics fix | `DEAD_UP_FALL`, `DYNAMICS` | on | on | on |
+| No switch: always on | `NANA_DET`, `PS_LIVE_VIEW` | on | on | on |
+
+- **Local wireless** keeps what prevents desyncs. The gameplay choices would be safe there too, but they are Slippi's rules, not Melee's.
+- **Offline** matches the GameCube, apart from UCF. With `PS_LOAD` off, a Stadium transformation's file loads in the background, so its start can vary by a few frames, as on the GameCube.
+- **Screen KO falls and the dynamics fix** are on offline too, by decision (2026-12-31). Slippi made them to stop drawing from changing the match, and that matters here in every mode. The GameCube draws every frame; the 3DS skips draws when it is behind, so the original code would not reliably give the GameCube's result.
+  - *Screen KO falls:* the original copies the position drawn in front of the camera into the fighter's real position, which Nana reads from Popo. With the fix only the model follows the camera.
+  - *Dynamics fix:* the original leaves some bone matrices to be set up when the fighter's shadow is drawn. The port does not draw those shadows (`mp_performance_no_shadows`), so that step would not happen. With the fix they are set up right after the dynamics run.
+  - *Not measured:* the dynamics fix's cost on a New 3DS, and either one against a GameCube offline. Reconsider the dynamics fix only if it proves to cost noticeable speed.
+
+Every match starts with the offline set (`mp_slippi_rules_match_start`). The replay and online drivers then set theirs, before the stage and the fighters are created, and return to offline when the match ends. The set never changes during a match. `game.log` has a `Gameplay codes:` line for each change.
 
 ## Switches and setters
 
 | Symbol | Meaning |
 |---|---|
+| `mp_slippi_rules_set_mode(mode)` | The kind of match: sets `mp_slippi_rules_active`, one `MP_SR_*` bit per code. |
 | `mp_slippi_rules_enabled` (default 1) | Master switch for every code below. |
-| `mp_slippi_rules_mask` (default all bits) | One `MP_SR_*` bit per code. Both are `volatile` globals, so they can be poked with a debugger for A/B runs. |
+| `mp_slippi_rules_mask` (default all bits) | Limits the active codes. A code runs when its bit is set in both. All three are `volatile` globals, so they can be poked with a debugger for A/B runs; a match start sets the active codes again. |
 | `mp_ucf_enabled` | UCF's existing switch; it is still honoured. |
 | `mp_slippi_rules_set_frozen_stadium(int)` | Frozen Pokémon Stadium for the next match: the toggle byte that `IngameCheckIfFrozen` reads, which InitOnlinePlay fills from `alt_stage_mode`. It is kept until changed and is 0 at boot. |
 | `mp_slippi_rules_set_online(mode, local_player)` | Marks an online match (console scene 0x0208): mode 0 ranked, 1 unranked, 2 direct, 3 teams, 4 party; mode < 0 means offline. Only the two online-only items below read it. |

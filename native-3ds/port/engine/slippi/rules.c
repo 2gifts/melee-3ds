@@ -14,6 +14,7 @@
  * single values, fadds/fmuls are single operations, compares keep the
  * branch sense the code uses (so NaN takes the same side).
  */
+#include <stdio.h>
 #include <string.h>
 #include <melee/ft/fighter.h>
 #include <melee/ft/ftcommon.h>
@@ -39,6 +40,8 @@
 volatile unsigned mp_slippi_rules_enabled = 1;
 volatile unsigned mp_slippi_rules_mask = 0xFFFFFFFFu;
 
+void mp_platform_log(const char* text);
+
 /* The console offsets the codes use. */
 _Static_assert(__builtin_offsetof(Fighter, victim_gobj) == 0x1A58, "grabber gobj");
 _Static_assert(__builtin_offsetof(Fighter, dmg.x1868_source) == 0x1868, "damage source");
@@ -53,6 +56,21 @@ _Static_assert(__builtin_offsetof(Item, xDA8_short) == 0xDA8, "item attack id");
 static unsigned scene_id(void)
 {
     return ((unsigned) gm_GetCurrentSceneIndex() << 8) | gm_GetCurrentGameMode();
+}
+
+/* ---- the kind of match ---- */
+
+void mp_slippi_rules_set_mode(MPRulesMode mode)
+{
+    static const char* const names[] = { "offline", "local wireless", "Slippi", "replay" };
+    unsigned rules = mp_slippi_rules_for(mode);
+    char line[64];
+    if (rules == mp_slippi_rules_active) {
+        return;
+    }
+    mp_slippi_rules_active = rules;
+    snprintf(line, sizeof line, "Gameplay codes: %s (%05X)\n", names[mode], rules);
+    mp_platform_log(line);
 }
 
 /* ---- per-match settings ---- */
@@ -83,6 +101,7 @@ void mp_slippi_rules_set_online(int mode, int local_player)
 void mp_slippi_rules_match_start(void)
 {
     int i;
+    mp_slippi_rules_set_mode(MP_RULES_OFFLINE);
     if (online_mode < 0 || !mp_slippi_rule(MP_SR_ONLINE_INIT)) {
         return;
     }

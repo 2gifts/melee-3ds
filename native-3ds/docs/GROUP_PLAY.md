@@ -55,6 +55,9 @@ the host**, and each console that joins takes the next free port.
 - **Pick your fighter, costume and name tag** as usual.
 - **Anyone can add a CPU** or close a door, including doors no console sits in. A door that someone else is using (a
   slider, the name tag list, name entry) can't be changed until they finish.
+- **The gameplay is the original game's**, plus UCF. Slippi's own choices (neutral spawns, no wobbling, no freeze glitch)
+  are for Slippi matches only; the Slippi fixes that keep consoles in step stay on
+  ([which rules apply where](slippi/rules.md)).
 - **Only the host sets the rules** (stocks, time, items, Teams, handicap). The other consoles show the host's rules on
   their bottom screen.
 - The bottom screen shows who is connected, each console's **signal strength**, and what each player is doing.
