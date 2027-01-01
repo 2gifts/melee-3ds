@@ -2,7 +2,7 @@
 import subprocess
 from build import ROOT,local_clang
 
-TESTS='''alpha audio_math audio_src blend_state memory primitive_expand scissor
+TESTS='''alpha audio_math audio_src blend_state memory name_tag primitive_expand scissor
 shade texture_storage timing vertex_decode'''.split()
 
 out=ROOT/'build/small-units';out.mkdir(parents=True,exist_ok=True)

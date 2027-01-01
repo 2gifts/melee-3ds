@@ -147,6 +147,9 @@ void mp_platform_group_lobby_busy(int busy);
 /* What this console's save has unlocked that a match takes from it (GR_UNLOCK_*). The host keeps what every console in
  * the match has, and sends that in the match block (byte 0x13F, bits 1 to 6). */
 void mp_platform_group_lobby_unlocks(int unlocks);
+/* The name tag this console puts on its door once that is Human (8 bytes, all zero for none) and its save's handicap for
+ * it. The host puts it there itself when another console opens the door. */
+void mp_platform_group_lobby_tag(const unsigned char *tag, int handicap);
 void mp_platform_group_lobby_rules(const MpGroupRules *rules);
 /* What the character and stage selects share every frame, MP_GROUP_MENU_BYTES per console: the C-stick that turns their
  * camera (x, y: -127..127, the stick times 127), then the stage picker's cursor (x, y: gr_sss_cursor_pack's bytes, 0

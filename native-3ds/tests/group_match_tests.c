@@ -91,6 +91,11 @@ int main(void)
     CHECK(gr_unlocks_in_block(7) == (GR_UNLOCK_FIGHTERS | GR_UNLOCK_CELEBI) && gr_unlocks_in_block(0x80) == 0);
     CHECK(gr_unlocks_in_block(GR_UNLOCK_ALL << 1) == GR_UNLOCK_ALL);
     CHECK(gr_unlocks_in_block(1 | GR_UNLOCK_STAGES << 1) == GR_UNLOCK_STAGES);
+    /* auto handicap: saved only when the match was played with this player's own tag and handicap */
+    CHECK(gr_match_hc_mine(3, 3, 8, 8) && gr_match_hc_mine(0x78, 0x78, 5, 5));
+    CHECK(!gr_match_hc_mine(3, 3, 2, 8) && !gr_match_hc_mine(0x78, 0x78, 2, 5));   /* the CPU's */
+    CHECK(!gr_match_hc_mine(3, 0x78, 5, 5) && !gr_match_hc_mine(0x78, 3, 5, 5) && !gr_match_hc_mine(4, 3, 5, 5));
+    CHECK(gr_match_hc_mine(3, 3, 0, 0));                                           /* a save without one yet */
     /* pause pictures: on one console the pauser is always the player here; a Slippi match has none; in a group only the
      * pausing port's console takes them */
     for (pauser = 0; pauser < 4; pauser++) {

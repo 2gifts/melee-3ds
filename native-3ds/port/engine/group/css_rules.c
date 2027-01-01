@@ -163,6 +163,12 @@ void gr_css_put_plan(const GrByte v[GR_DOOR_BYTES], int hc_mode, GrCssPut *out)
     out->preview_fighter = v[1];
 }
 
+int gr_css_tag_ready(int applied_ok, int css_phase, int watching, const GrByte *now, const GrByte *view)
+{
+    if (!css_phase || watching) return 0;
+    return applied_ok || (view[0] == 0 && now[0] == 0 && now[5] != 0);
+}
+
 int gr_css_sync_door(GrCssSync *s, const GrCssSyncIn *in, int *spare, int *why)
 {
     const GrByte *now = in->now, *view = in->view;
@@ -196,6 +202,9 @@ int gr_css_sync_door(GrCssSync *s, const GrCssSyncIn *in, int *spare, int *why)
             if (view[0] != 0 || (now[5] == 0 && now[6] == 0) || in->watching) {
                 return GR_SYNC_PUT | GR_SYNC_REREAD;
             }
+            if (!in->css_phase) {
+                return 0;   /* not before the host listens: until then the lobby's is shown, and the tag put on after */
+            }
             if (memcmp(now, view, GR_DOOR_BYTES) != 0) {
                 s->pending = 12;
                 s->last_view_ok = 0;
@@ -210,8 +219,24 @@ int gr_css_sync_door(GrCssSync *s, const GrCssSyncIn *in, int *spare, int *why)
         return 0;
     }
     if (s->last_view_ok && memcmp(view, s->last_view, GR_DOOR_BYTES) == 0) {
-        return 0;
+        /* Only this console gives its door a tag and a handicap. The host may have put back an older tag ("no tag" can
+         * be chosen just as another console switches the door to CPU) or left the CPU's handicap. Tell it, once for
+         * each time the lobby's door changes. */
+        int tell = s->tag_check && in->mine && !in->watching && view[0] == 0 && now[0] == 0 &&
+                   memcmp(view + 6, now + 6, 9) != 0;
+        if (tell && !in->css_phase) {
+            return 0;
+        }
+        s->tag_check = 0;
+        if (!tell) {
+            return 0;
+        }
+        *spare = now[0] + 1;
+        s->pending = 12;
+        *why = GR_SYNC_SENT;
+        return GR_SYNC_SEND;
     }
+    s->tag_check = 1;
     memcpy(s->last_view, view, GR_DOOR_BYTES);
     s->last_view_ok = 1;
     if (memcmp(view, now, 6) != 0 || view[14] != now[14]) {

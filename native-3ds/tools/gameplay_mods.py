@@ -16,6 +16,13 @@ Tap jump option: the bottom screen's CONTROLS page can turn tap jump off.
 Then a human player's stick-up no longer jumps (on the ground, from ledges,
 dashes and tumble, or in the air); X/Y still jump. See port/engine/tap_jump.c.
 
+Remembered name tags: each mode's name tag, which the game keeps in memory, is
+kept after the game is closed too, and comes back on the player's door after
+CPU or closed (the game blanks it), also while its list is open (a lobby may
+blank it then). A lobby has Versus' tag. Deleting a name or erasing all data
+clears it from every mode, as in the game. See port/engine/name_tag.c;
+group_edits/group_css.py does the door in a lobby.
+
 Sound Test with the lid shut: with headphones in, a started song keeps
 playing (port/3ds/sound_test.c). L and R then start the previous or next song,
 from any row, and no longer act as the volume triggers. With the lid open the
@@ -82,6 +89,90 @@ FIXES = {
          '        camera->x314.y += inputs.substick_y;\n'
          '    }\n\n'
          '    if (dir != 0) {\n        slot = &camera->x2C4;\n', 1),
+    ],
+    'melee/gm/gm_1A3F.c': [
+        ('#include "gm_1A3F.h"\n', '#include <name_tag.h>\n#include "gm_1A3F.h"\n', 1),
+        ('    if (mode->on_load != NULL) {\n', '    mp_name_tag_mode();\n    if (mode->on_load != NULL) {\n', 1),
+    ],
+    'melee/gm/gmvs.c': [
+        ('    Player_SetNametagSlotID(arg0, arg1->nametag);\n',
+         '    Player_SetNametagSlotID(arg0, arg1->nametag);\n'
+         '    {\n'
+         '        extern void mp_name_tag_played(int human, int tag);\n'
+         '        mp_name_tag_played(arg1->slot_type == Gm_PKind_Human, arg1->nametag);\n'
+         '    }\n', 1),
+    ],
+    'melee/mn/mncharsel.c': [
+        ('#include "mncharsel.h"\n', '#include <name_tag.h>\n#include "mncharsel.h"\n', 1),
+        ('    mnCharSel_804D6CB0 = (CSSData*) arg0;\n',
+         '    mnCharSel_804D6CB0 = (CSSData*) arg0;\n    mp_name_tag_css(mnCharSel_804D6CB0);\n', 1),
+        ('    mnCharSel_804D6CB0->pending_scene_change = mnCharSel_804D6CF6;\n',
+         '    mnCharSel_804D6CB0->pending_scene_change = mnCharSel_804D6CF6;\n'
+         '    mp_name_tag_css_exit(mnCharSel_804D6CF6 == 2);\n', 1),
+        # "No tag", a tag from the list, and a new one from name entry.
+        ('                mnCharSel_804D6CB0->vs.start.players[port].nametag = 0x78;\n'
+         '                tag->use_tag = 0;\n',
+         '                mnCharSel_804D6CB0->vs.start.players[port].nametag = 0x78;\n'
+         '                mp_name_tag_picked(0x78);\n'
+         '                tag->use_tag = 0;\n', 1),
+        ('                            row - 1;\n                        tag->use_tag = 1;\n',
+         '                            row - 1;\n'
+         '                        mp_name_tag_picked(row - 1);\n'
+         '                        tag->use_tag = 1;\n', 1),
+        ('                mnCharSel_804D6CF8 - 1;\n            mnCharSel_804D6CF8 = td->next_tag;\n',
+         '                mnCharSel_804D6CF8 - 1;\n'
+         '            mp_name_tag_picked(mnCharSel_804D6CF8 - 1);\n'
+         '            mnCharSel_804D6CF8 = td->next_tag;\n', 1),
+        # One of four doors: put the player's tag back whenever the door is
+        # Human without it, drawn as the list does after a choice.
+        ('void mnCharSel_CursorThink(HSD_GObj* gobj)\n{\n',
+         'void mp_css_restore_tag(int d)\n'
+         '{\n'
+         '    PlayerInitData* p = &mnCharSel_804D6CB0->vs.start.players[d];\n'
+         '    CSSDoor* door = &mnCharSel_803F0DFC.doors[d];\n'
+         '    CSSTagData* td = mnCharSel_803F0E8C[d].data;\n'
+         '    int tag;\n'
+         '    if (td == NULL ||\n'
+         '        (tag = mp_name_tag_restore(door->p_kind == 0, p->nametag)) < 0)\n'
+         '    {\n'
+         '        return;\n'
+         '    }\n'
+         '    p->nametag = tag;\n'
+         '    td->use_tag = 1;\n'
+         '    HSD_SisLib_803A70A0(td->text, 0, GetNameText(tag));\n'
+         '    td->text->default_kerning = 0;\n'
+         '    td->text->hidden = 0;\n'
+         '    if (gmMainLib_GetGameRules()->handicap != 0 &&\n'
+         '        !door->is_hold_handicap_slider)\n'
+         '    {\n'
+         '        s32 h = getHandicapValue(d);\n'
+         '        HSD_JObj* j = animateJoint(mnCharSel_804D6CC0, door->cpuslider_joint,\n'
+         '                                   TOBJ_MASK, (f32) h);\n'
+         '        HSD_JObjSetTranslateX(j, 1.25f * (f32) (h - 1));\n'
+         '    }\n'
+         '}\n\n'
+         'void mnCharSel_CursorThink(HSD_GObj* gobj)\n{\n', 1),
+        # Alone, the only controller is port 1's. A lobby does its own door.
+        ('    mnCharSel_804D6CEC += 1;\n',
+         '    mnCharSel_804D6CEC += 1;\n'
+         '    {\n'
+         '        extern int mp_group_mode(void);\n'
+         '        if (mnCharSel_804D6CF6 == 0 && mnCharSel_804D6CF5 == 4 &&\n'
+         '            !mp_group_mode())\n'
+         '        {\n'
+         '            mp_css_restore_tag(0);\n'
+         '        }\n'
+         '    }\n', 1),
+    ],
+    'melee/mn/mnname.c': [
+        ('#include "mnname.h"\n', '#include <name_tag.h>\n#include "mnname.h"\n', 1),
+        ('                u8 term = *mnName_StringTerminator;\n                nameIdxInt = (u8) nameIdx;\n',
+         '                u8 term = *mnName_StringTerminator;\n                nameIdxInt = (u8) nameIdx;\n'
+         '                mp_name_tag_deleted(nameIdxInt);\n', 1),
+    ],
+    'melee/mn/mndatadel.c': [
+        ('#include "mndatadel.h"\n', '#include <name_tag.h>\n#include "mndatadel.h"\n', 1),
+        ('    gmMainLib_8015FBA4();\n', '    gmMainLib_8015FBA4();\n    mp_name_tag_erased();\n', 1),
     ],
     'melee/mn/mnsoundtest.c': [
         ('void mnSoundTest_8024A790(mnSoundTest_GObj* arg0)\n{\n',

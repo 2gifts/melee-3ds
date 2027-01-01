@@ -367,6 +367,136 @@ int main(void)
         lobby_slot cpu0 = fighter(LOBBY_CPU, 0x14, 0);
         CHECK(lobby_host_set_door(&r, 0, &cpu0) && r.st.stars[0] == 2);                  /* a CPU in between: kept */
         CHECK(lobby_host_set_door(&r, 0, &p0) && r.st.stars[0] == 0);                    /* back Human, another tag */
+        /* switched to CPU and back, by this console or another: the stars stay, and a door another console opens
+         * has its own console's tag at once, so that a match started right then is played with it ... */
+        lobby_slot flip = p1, bare;
+        r.st.stars[1] = 3;
+        flip.kind = LOBBY_CPU;
+        CHECK(door(&r, 1, 1, flip) && door(&r, 1, 1, p1) && r.st.stars[1] == 3);
+        CHECK(door(&r, 0, 1, flip) && r.st.slot[1].tag[0] == 0);
+        flip.kind = LOBBY_HUMAN; memset(flip.tag, 0, 8);
+        CHECK(door(&r, 0, 1, flip) && r.st.slot[1].kind == LOBBY_HUMAN && r.st.stars[1] == 3);
+        CHECK(!memcmp(r.st.slot[1].tag, p1.tag, 8));
+        flip.team = 1;
+        CHECK(lobby_host_edit_door(&r, 0, 1, &flip, 0) && r.st.slot[1].team == 1);      /* its team, from the host */
+        CHECK(!memcmp(r.st.slot[1].tag, p1.tag, 8) && r.st.stars[1] == 3);
+        CHECK(door(&r, 1, 1, p1) && !memcmp(r.st.slot[1].tag, p1.tag, 8) && r.st.stars[1] == 3);
+        /* ... and its own console coming back with another tag, or none, clears them */
+        flip.kind = LOBBY_CPU;
+        CHECK(door(&r, 0, 1, flip));
+        flip.kind = LOBBY_HUMAN;
+        CHECK(door(&r, 0, 1, flip) && r.st.stars[1] == 3);
+        bare = p1; memset(bare.tag, 0, 8); bare.color = 1;
+        CHECK(door(&r, 1, 1, bare) && r.st.stars[1] == 0);
+        flip.kind = LOBBY_CPU;
+        CHECK(door(&r, 0, 1, flip));
+        flip.kind = LOBBY_HUMAN;
+        CHECK(door(&r, 0, 1, flip) && r.st.slot[1].tag[0] == 0);                         /* it has none now */
+        CHECK(door(&r, 1, 1, p1));
+        /* another console on the port does not get the tag of the one before it */
+        CHECK(lobby_host_sync(&r, 0xD) && lobby_host_sync(&r, 0xF) == 0);
+        CHECK(door(&r, 0, 1, flip) && r.st.slot[1].kind == LOBBY_HUMAN && r.st.slot[1].tag[0] == 0);
+        CHECK(door(&r, 1, 1, p1));
+        /* ... and its own it has at once, if it has said which: also when the door was open before that. The stars of
+         * the one before it go if that is another tag, and a door that is not Human changes nothing. */
+        {
+            lobby_host j = r;
+            lobby_rules rules = j.st.rules;
+            lobby_slot open = flip;
+            uint8_t c[24], none[8] = { 0 };
+            open.handicap = 3;
+            rules.handicap = 1;
+            lobby_host_set_rules(&j, &rules);
+            CHECK(lobby_host_sync(&j, 0xD) && j.st.slot[1].kind == LOBBY_CPU);
+            CHECK(!lobby_host_command(&j, 1, c, lobby_cmd_tag(c, p0.tag, 7)) && !(j.own_known & 2));   /* nobody is there */
+            lobby_host_sync(&j, 0xF);
+            j.st.stars[1] = 3;
+            lobby_host late = j, same = j, bare1 = j, stage = j, mode = j;
+            CHECK(!lobby_host_command(&j, 1, c, 9));                                       /* too short */
+            CHECK(!lobby_host_command(&j, 1, c, lobby_cmd_tag(c, p0.tag, 7)) && j.st.stars[1] == 3);
+            CHECK(j.st.slot[1].kind == LOBBY_CPU && j.st.slot[1].tag[0] == 0);
+            CHECK(door(&j, 0, 1, open) && !memcmp(j.st.slot[1].tag, p0.tag, 8));
+            CHECK(j.st.slot[1].handicap == 7 && j.st.stars[1] == 0);
+            CHECK(door(&late, 0, 1, open) && late.st.slot[1].tag[0] == 0 && late.st.stars[1] == 3);
+            CHECK(lobby_host_command(&late, 1, c, lobby_cmd_tag(c, p0.tag, 7)) == LOBBY_CHANGED);
+            CHECK(!memcmp(late.st.slot[1].tag, p0.tag, 8) && late.st.slot[1].handicap == 7 && late.st.stars[1] == 0);
+            /* it comes after Start: still in time until the stage is picked */
+            CHECK(door(&stage, 0, 1, open));
+            stage.st.phase = LOBBY_STAGE; stage.st.stage_picked = 0;
+            lobby_host picked = stage;
+            CHECK(lobby_host_command(&stage, 1, c, lobby_cmd_tag(c, p0.tag, 7)) == LOBBY_CHANGED);
+            CHECK(stage.st.phase == LOBBY_STAGE && !memcmp(stage.st.slot[1].tag, p0.tag, 8));
+            CHECK(stage.st.slot[1].handicap == 7 && stage.st.stars[1] == 0);
+            CHECK(!door(&stage, 1, 1, p1) && !lobby_host_set_door(&stage, 1, &p1));        /* an edit is not */
+            picked.st.stage_picked = 1;
+            CHECK(!lobby_host_command(&picked, 1, c, lobby_cmd_tag(c, p0.tag, 7)) && picked.st.slot[1].tag[0] == 0);
+            /* the handicap it gave stays over a change of the handicap mode */
+            rules.handicap = 2;
+            lobby_host_set_rules(&mode, &rules);
+            lobby_host_command(&mode, 1, c, lobby_cmd_tag(c, none, 7));
+            rules.handicap = 1;
+            lobby_host_set_rules(&mode, &rules);
+            CHECK(door(&mode, 0, 1, open) && mode.st.slot[1].handicap == 7);
+            /* but not when the tag is another by then: a fixed handicap is not that tag's */
+            rules.handicap = 2;
+            lobby_host_set_rules(&mode, &rules);
+            {
+                lobby_slot own = p1, cpu = p1;
+                own.handicap = 9; cpu.kind = LOBBY_CPU; cpu.handicap = 3;
+                CHECK(door(&mode, 1, 1, own) && door(&mode, 0, 1, cpu));
+            }
+            rules.handicap = 1;
+            lobby_host_set_rules(&mode, &rules);
+            CHECK(door(&mode, 0, 1, open) && mode.st.slot[1].handicap == 3);
+            /* the same tag as the one before it: as a console that left and came back */
+            lobby_host_command(&same, 1, c, lobby_cmd_tag(c, p1.tag, 7));
+            CHECK(door(&same, 0, 1, open) && !memcmp(same.st.slot[1].tag, p1.tag, 8) && same.st.stars[1] == 3);
+            lobby_host_command(&bare1, 1, c, lobby_cmd_tag(c, none, 5));
+            CHECK(door(&bare1, 0, 1, open) && bare1.st.slot[1].tag[0] == 0 && bare1.st.stars[1] == 0);
+            /* joined during a match: kept until the lobby reopens, and the door of the one before it is not touched */
+            CHECK(door(&same, 1, 1, p1));
+            lobby_host_match_began(&same, 0);
+            lobby_host_sync(&same, 0xD); lobby_host_sync(&same, 0xF);
+            CHECK(!lobby_host_command(&same, 1, c, lobby_cmd_tag(c, p0.tag, 7)));
+            CHECK(!memcmp(same.st.slot[1].tag, p1.tag, 8));
+            lobby_host_match_over(&same);
+            CHECK(same.st.slot[1].kind == LOBBY_CPU && door(&same, 0, 1, open) && !memcmp(same.st.slot[1].tag, p0.tag, 8));
+        }
+        /* Auto handicap: the door opens with its own player's, not the CPU's; after a match, with the new one.
+         * A fixed handicap stays what the door has. Another console on the port does not get it. */
+        {
+            lobby_host a = r;
+            lobby_rules rules = a.st.rules;
+            lobby_slot own = p1, cpu = p1;
+            uint8_t hc[4] = { 0, 6, 0, 0 };
+            rules.handicap = 1;
+            lobby_host_set_rules(&a, &rules);
+            own.handicap = 8;
+            cpu.kind = LOBBY_CPU; cpu.handicap = 3;
+            CHECK(door(&a, 1, 1, own) && door(&a, 0, 1, cpu) && door(&a, 0, 1, cpu) && a.st.slot[1].handicap == 3);
+            cpu.kind = LOBBY_HUMAN;
+            CHECK(door(&a, 0, 1, cpu) && a.st.slot[1].handicap == 8 && !memcmp(a.st.slot[1].tag, p1.tag, 8));
+            lobby_host_match_began(&a, 0);
+            lobby_host_results_over(&a, NULL, hc);
+            a.st.phase = LOBBY_CSS;
+            cpu.kind = LOBBY_CPU;
+            CHECK(door(&a, 0, 1, cpu));
+            cpu.kind = LOBBY_HUMAN;
+            CHECK(door(&a, 0, 1, cpu) && a.st.slot[1].handicap == 6);
+            {
+                lobby_host b = a;
+                lobby_host_sync(&b, 0xD); lobby_host_sync(&b, 0xF);
+                door(&b, 0, 1, cpu);
+                CHECK(b.st.slot[1].kind == LOBBY_HUMAN && b.st.slot[1].handicap == 3);
+            }
+            rules.handicap = 2;
+            lobby_host_set_rules(&a, &rules);
+            CHECK(door(&a, 1, 1, own));
+            cpu.kind = LOBBY_CPU;
+            CHECK(door(&a, 0, 1, cpu));
+            cpu.kind = LOBBY_HUMAN;
+            CHECK(door(&a, 0, 1, cpu) && a.st.slot[1].handicap == 3);
+        }
         /* the first Human tag a port shows does not clear anything */
         r.st.stars[3] = 4;
         CHECK(door(&r, 3, 3, fighter(LOBBY_HUMAN, 0x05, 0)) && r.st.stars[3] == 4);

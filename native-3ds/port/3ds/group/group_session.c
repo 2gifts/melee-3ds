@@ -66,6 +66,7 @@ static struct {
     uint8_t beacon[LOBBY_BEACON_MAX];
     int beacon_len;
     uint8_t unlocks, unlocks_unsent;   /* this console's GR_UNLOCK_* bits, and 1 until they are on their way to the host */
+    uint8_t tag[LOBBY_TAG_BYTES], tag_hc, tag_unsent;   /* the same for its name tag and that tag's handicap */
 } G;
 
 /* ---- settings ---- */
@@ -395,11 +396,24 @@ static void send_unlocks(void)
     G.unlocks_unsent = 0;
 }
 
+/* The name tag this console puts on its door, to the host, likewise. Returns the host's LOBBY_* flags. */
+static int send_tag(void)
+{
+    uint8_t c[LW_MAX_COMMAND];
+    int n = lobby_cmd_tag(c, G.tag, G.tag_hc), flags = 0;
+    if (!G.tag_unsent) return 0;
+    if (G.host) flags = lobby_host_command(&G.host_lobby, G.my_port < 0 ? 0 : G.my_port, c, n);
+    else if (lw_send_command(c, n) != 0) return 0;
+    G.tag_unsent = 0;
+    return flags;
+}
+
 static void lobby_service(void)
 {
     if (G.host) {
         int flags = lobby_host_sync(&G.host_lobby, lw_present());
         send_unlocks();
+        flags |= send_tag();
         uint8_t cmd[LW_MAX_COMMAND];
         int from, n;
         while ((n = lw_poll_command(&from, cmd, sizeof(cmd))) > 0) {
@@ -422,6 +436,7 @@ static void lobby_service(void)
         return;
     }
     send_unlocks();
+    send_tag();
     if (!(G.view_held && G.view_valid)) {
         unsigned v = lw_lobby_version();
         if (v != G.view_version || !G.view_valid) {
@@ -978,6 +993,17 @@ void group_lobby_unlocks(int unlocks)
     if (G.open) {
         G.unlocks = (uint8_t)unlocks;
         G.unlocks_unsent = 1;
+    }
+    sp_unlock();
+}
+
+void group_lobby_tag(const unsigned char *tag, int handicap)
+{
+    sp_lock();
+    if (G.open) {
+        memcpy(G.tag, tag, LOBBY_TAG_BYTES);
+        G.tag_hc = (uint8_t)handicap;
+        G.tag_unsent = 1;
     }
     sp_unlock();
 }

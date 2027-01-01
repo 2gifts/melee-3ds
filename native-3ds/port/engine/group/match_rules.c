@@ -12,6 +12,11 @@ int gr_unlocks_in_block(unsigned flags)
     return flags >> 1 & GR_UNLOCK_ALL;
 }
 
+int gr_match_hc_mine(int lobby_tag, int tag, int lobby_hc, int saved_hc)
+{
+    return lobby_tag == tag && (lobby_hc == saved_hc || saved_hc < 1 || saved_hc > 9);
+}
+
 int gr_unlocked(int group, int match_unlocks, int which, int save)
 {
     return group ? (match_unlocks & which) != 0 : save != 0;

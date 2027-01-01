@@ -95,6 +95,7 @@ typedef struct GrCssSync {
     GrByte last_view[GR_DOOR_BYTES];  /* the lobby's door as last seen */
     GrByte last_view_ok;
     GrByte pending;                   /* frames a local edit is held before the lobby's answer counts */
+    GrByte tag_check;                 /* the lobby's door changed: compare its tag and handicap once it is shown here */
 } GrCssSync;
 enum {
     GR_SYNC_SEND = 1,     /* send gr_css_door_to_send(now, ...) with the spare given in *spare */
@@ -106,6 +107,7 @@ typedef struct GrCssSyncIn {
     int mine;            /* the door is this console's (its port) */
     int owned_elsewhere; /* another console sits on it and it is Human in the lobby */
     int watching;
+    int css_phase;       /* the host takes edits */
     const GrByte *now;   /* gr_css_read_door() */
     const GrByte *view;  /* gr_css_view_door() */
 } GrCssSyncIn;
@@ -114,6 +116,10 @@ enum { GR_SYNC_QUIET, GR_SYNC_RESTORED, GR_SYNC_SENT, GR_SYNC_APPLIED };
 /* Returns GR_SYNC_* flags and updates the door's sync state (applied, last view, pending); *spare is the spare for a
  * send, *why a GR_SYNC_QUIET .. GR_SYNC_APPLIED for the log. */
 int gr_css_sync_door(GrCssSync *s, const GrCssSyncIn *in, int *spare, int *why);
+/* Whether this console's remembered name tag may go on its door (now: as it is here, view: in the lobby), before
+ * gr_css_sync_door compares them. On a scene's first frame only when that frame sends this door to the host (Human with
+ * a fighter on both sides), which would else take its tag, and so its stars, away; the lobby's door wins otherwise. */
+int gr_css_tag_ready(int applied_ok, int css_phase, int watching, const GrByte *now, const GrByte *view);
 /* The host's handicap mode changed: a door that is not this console's own Human door reads differently now; take the
  * new reading as applied (no edit) and show the lobby's again. */
 void gr_css_sync_hc_mode(GrCssSync *s, const GrByte now[GR_DOOR_BYTES]);
@@ -283,6 +289,10 @@ int gr_pause_legend_shown(int group, int me, int pauser);
 #define GR_UNLOCK_ALL 63
 #define GR_MUSIC_TROPHY 0x11A
 int gr_unlocks_in_block(unsigned flags);
+/* Auto handicap after a match, for this console's own player: 1 when the door was played with this player's own tag and
+ * handicap, so that the new one may be saved. Start can come right after another console opened the door, before this
+ * console gave it both. tag: a name tag's index here (0x78 none); saved_hc: that tag's (or the port's) in this save. */
+int gr_match_hc_mine(int lobby_tag, int tag, int lobby_hc, int saved_hc);
 int gr_unlocked(int group, int match_unlocks, int which, int save);
 /* Pause pictures (port/engine/pause_shot.c): only the pauser takes them, so in a group only the console whose port holds
  * the pause. `online`: a Slippi online match is running (a group match runs on one too); outside a group it has none. */
@@ -341,11 +351,11 @@ void gr_results_step(const GrResultsIn *in, GrResultsState *st, GrResultsOut *ou
 void gr_results_stars(const GrByte lobby[4], int lobby_valid, const GrByte pkind[4], const int kos[4], GrByte out[4]);
 /* Auto handicap after a match: the inputs (each door's handicap at the match start, 5 when not 1..9), then vanilla's
  * rule (fn_80169000, passed in), then 0 on empty doors; *write gets the doors whose new value this console's save
- * keeps: its own Human door and, on the host, the CPUs. Returns 0 (and leaves out zero) when there is nothing to do: the
+ * keeps: its own Human door, if mine (gr_match_hc_mine), and, on the host, the CPUs. Returns 0 (and leaves out zero) when there is nothing to do: the
  * match was not on auto handicap, or was cancelled. pkind: 0 Human, 1 CPU, 3 none. */
 typedef void (*GrAutoHcRule)(void *match_end, GrByte hc[4]);
-int gr_results_auto_hc(int was_auto, int canceled, const GrByte start_hc[4], const GrByte pkind[4], int me, int host,
-                       GrAutoHcRule rule, void *match_end, GrByte out[4], unsigned *write);
+int gr_results_auto_hc(int was_auto, int canceled, const GrByte start_hc[4], const GrByte pkind[4], int me, int mine,
+                       int host, GrAutoHcRule rule, void *match_end, GrByte out[4], unsigned *write);
 /* The ports whose results window will show a console's name: those that are Human when the match begins (slot_type 0),
  * named after their console then. A player who drops later keeps the name; a CPU door shows its fighter's. A sudden
  * death keeps the tied match's names (it does not ask again). */

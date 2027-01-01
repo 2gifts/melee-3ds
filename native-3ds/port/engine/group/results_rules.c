@@ -106,8 +106,8 @@ void gr_results_stars(const GrByte lobby[4], int lobby_valid, const GrByte pkind
     }
 }
 
-int gr_results_auto_hc(int was_auto, int canceled, const GrByte start_hc[4], const GrByte pkind[4], int me, int host,
-                       GrAutoHcRule rule, void *match_end, GrByte out[4], unsigned *write)
+int gr_results_auto_hc(int was_auto, int canceled, const GrByte start_hc[4], const GrByte pkind[4], int me, int mine,
+                       int host, GrAutoHcRule rule, void *match_end, GrByte out[4], unsigned *write)
 {
     int i;
     memset(out, 0, 4);
@@ -124,7 +124,7 @@ int gr_results_auto_hc(int was_auto, int canceled, const GrByte start_hc[4], con
             out[i] = 0;
             continue;
         }
-        if ((pkind[i] == 0 && i == me) || (pkind[i] == 1 && host)) {
+        if ((pkind[i] == 0 && i == me && mine) || (pkind[i] == 1 && host)) {
             *write |= 1u << i;
         }
     }

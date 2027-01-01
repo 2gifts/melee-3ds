@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "../engine/name_tag_rules.h"
 /* SD storage behind the engine's virtual memory card (port/engine/card.c).
  * Each card file is one Dolphin-compatible .gci in the profile's folder:
  *   sdmc:/3ds/melee/saves/unlocked/  (everything unlocked build)
@@ -340,4 +341,32 @@ unsigned mp_native_card_time(void) {
     u64 ms = osGetTime(); /* milliseconds since 1900-01-01 */
     u64 seconds = ms / 1000;
     return seconds > 3155673600ull ? (unsigned) (seconds - 3155673600ull) : 0;
+}
+
+/* The remembered name tags (port/engine/name_tag.c), beside this build's save
+ * and no other's. The card lists only .gci files. */
+#define MP_NAME_TAGS MP_SAVE_DIR "name-tags.txt"
+static unsigned char name_tags[MP_TAG_MODES][MP_TAG_BYTES];
+
+void mp_native_name_tag_load(unsigned char* tags) {
+    char text[MP_TAG_FILE_BYTES];
+    FILE* f = fopen(MP_NAME_TAGS, "rb");
+    if (!f)
+        f = fopen(MP_NAME_TAGS ".tmp", "rb"); /* a save cut off just before its rename (file_now) */
+    if (f) {
+        text[fread(text, 1, sizeof(text) - 1, f)] = 0;
+        fclose(f);
+        mp_tags_read(name_tags, text);
+    }
+    memcpy(tags, name_tags, sizeof(name_tags));
+}
+
+void mp_native_name_tag_save(unsigned mode, const unsigned char* tag) {
+    char text[MP_TAG_FILE_BYTES];
+    if (mode >= MP_TAG_MODES)
+        return;
+    memcpy(name_tags[mode], tag, MP_TAG_BYTES);
+    ensure_directory();
+    mp_native_file_write_async(MP_NAME_TAGS, text, (unsigned) mp_tags_write(name_tags, text));
+    mp_native_log(tag[0] ? "Name tags: remembered\n" : "Name tags: cleared\n");
 }

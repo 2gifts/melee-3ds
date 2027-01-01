@@ -143,7 +143,8 @@ int lobby_mii_ok(const uint8_t *mii);
 void lobby_mii_seal(uint8_t *mii);
 
 /* A console's commands to the host. Each returns its length. */
-enum { LCMD_DOOR = 1, LCMD_START = 2, LCMD_STAGE = 3, LCMD_BACK = 4, LCMD_BUSY = 5, LCMD_RESULTS = 6, LCMD_UNLOCKS = 7 };
+enum { LCMD_DOOR = 1, LCMD_START = 2, LCMD_STAGE = 3, LCMD_BACK = 4, LCMD_BUSY = 5, LCMD_RESULTS = 6, LCMD_UNLOCKS = 7,
+       LCMD_TAG = 8 };
 /* Set door `slot` (any console may edit any door). base: the door's kind as the sender last saw it, plus 1 (0: not
  * known). An edit that keeps that kind while the door's kind has changed since (another console switched it) is
  * dropped: it was made from an older view and would undo that switch. */
@@ -161,6 +162,9 @@ int lobby_cmd_results(uint8_t *out, int ready, int advance);            /* resul
 /* What the sender's save has unlocked that a match takes from it (GR_UNLOCK_*, group_rules.h): sent each time its
  * character select opens. */
 int lobby_cmd_unlocks(uint8_t *out, int unlocks);
+/* The name tag the sender puts on its door once that is Human (LOBBY_TAG_BYTES, all zero: none), and the handicap its save
+ * has for it: sent each time its character select opens, before it has opened a door itself. */
+int lobby_cmd_tag(uint8_t *out, const uint8_t *tag, int handicap);
 #define LOBBY_UNLOCKS 0x3F             /* every bit there is (GR_UNLOCK_ALL) */
 
 /* ---- the host ---- */
@@ -173,6 +177,11 @@ typedef struct {
                                     * console that takes such a port meanwhile did not play, and the port counts as ready */
     uint8_t last_tag[LOBBY_SLOTS][LOBBY_TAG_BYTES];   /* each port's last Human tag (a change clears its stars) */
     uint8_t last_tag_ok[LOBBY_SLOTS];
+    uint8_t own_tag[LOBBY_SLOTS][LOBBY_TAG_BYTES];    /* the tag the console on each port last gave (LCMD_TAG, or with its
+                                                       * Human door); none once it leaves. Put on the door when another
+                                                       * console opens it */
+    unsigned own_known;               /* bit n: the console on port n has given one (which may be none) */
+    uint8_t own_hc[LOBBY_SLOTS];      /* and its Auto handicap for that tag; 0: not known */
     uint8_t unlocks_by[LOBBY_SLOTS];     /* each console's GR_UNLOCK_* bits; 0 until it says (an older version never does) */
     uint8_t in_use_by[LOBBY_SLOTS];   /* the doors each port's console is using; st.in_use is their OR */
     char played_name[LOBBY_SLOTS][LOBBY_NAME_BYTES];   /* the names of the consoles in the running match (lobby_host_name) */
@@ -197,7 +206,8 @@ int lobby_host_command(lobby_host *h, int from, const uint8_t *cmd, int len);
 int lobby_host_set_door(lobby_host *h, int slot, const lobby_slot *s);       /* a door as it is to be, no checks */
 /* Console `from`'s edit of door `slot` (the host's own console's too): refused while another console uses that door
  * and the edit switches it between Human, CPU and closed, and dropped when made from an older view (base, see
- * lobby_cmd_door). Then as lobby_host_set_door. */
+ * lobby_cmd_door). Then as lobby_host_set_door, but only the door's own console can change its tag and so clear its
+ * stars. */
 int lobby_host_edit_door(lobby_host *h, int from, int slot, const lobby_slot *s, int base);
 int lobby_host_start(lobby_host *h, int from);                               /* the host's own Start press */
 /* Console `from`'s stage pick (the host's own console is port 0). Only the picker may pick (sss_picker), and the first
