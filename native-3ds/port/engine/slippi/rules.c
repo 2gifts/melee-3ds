@@ -412,17 +412,6 @@ int mp_slippi_ps_archive_valid(void)
     return 1;
 }
 
-/* Visual companion of the Stadium edits: the screen's live view images
- * (modes 7 and 8) start black rather than as stale preload memory. */
-void mp_slippi_clear_image(void* image_desc)
-{
-    HSD_ImageDesc* desc = image_desc;
-    if (desc->image_ptr != NULL) {
-        memset(desc->image_ptr, 0,
-               GXGetTexBufferSize(desc->width, desc->height, desc->format, 0, 0));
-    }
-}
-
 /* ---- Common/FastForward/DynamicsFix.asm (8009e090) ----
  * After the bone dynamics, set up the fighter's dirty joint matrices at once
  * instead of leaving them to the shadow render, so bone positions read later

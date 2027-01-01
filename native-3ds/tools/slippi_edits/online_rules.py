@@ -244,13 +244,6 @@ FIXES = {
          '    case 1:\n'
          '        if (mp_slippi_rule(MP_SR_PS_LOAD) ? mp_slippi_ps_archive_valid()\n'
          '                                          : grStadium_801D42B8()) {\n', 1),
-        # The live view images (modes 7 and 8) start black.
-        ('    lb_800121FC(&wrapper->desc, 0x280, 0x196, 4, 0x7D3);\n',
-         '    lb_800121FC(&wrapper->desc, 0x280, 0x196, 4, 0x7D3);\n'
-         '    mp_slippi_clear_image(&wrapper->desc);\n', 1),
-        ('    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n',
-         '    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n'
-         '    mp_slippi_clear_image(&wrapper->desc);\n', 1),
     ],
     # Slippi 3.7.0: two stages keep values in static data from one match to
     # the next, so two games that played different matches before would differ.

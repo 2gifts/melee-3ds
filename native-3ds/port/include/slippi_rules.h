@@ -86,6 +86,5 @@ int mp_slippi_ps_monitor_ok(int slot, int vanilla);
 int mp_slippi_ps_archive_valid(void);
 void mp_slippi_dynamics_fix(struct Fighter* fp);
 int mp_slippi_lgl_timeout_message(void);
-void mp_slippi_clear_image(void* image_desc);
 
 #endif
