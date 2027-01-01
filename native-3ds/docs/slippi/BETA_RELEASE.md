@@ -1,5 +1,7 @@
 # Slippi Direct beta: release notes and go-live checklist
 
+> This records the v0.1.0 pre-release, a separate app with its own builder. Online play is now part of both regular games, built by "Build Melee CIA with Slippi.bat" ([guide](SLIPPI_BETA.md)); `make_builder_zip.py` no longer has `--slippi`.
+
 This file is for the maintainer's review before launch. The release text below is ready to paste into GitHub.
 
 ## Release title

@@ -7,14 +7,14 @@ int gr_pause_legend_shown(int group, int me, int pauser)
     return !group || pauser == me;
 }
 
-int gr_rare_in_block(unsigned flags)
+int gr_unlocks_in_block(unsigned flags)
 {
-    return flags >> 1 & (GR_RARE_MEW | GR_RARE_CELEBI);
+    return flags >> 1 & GR_UNLOCK_ALL;
 }
 
-int gr_rare_allowed(int group, int match_rare, int which, int save)
+int gr_unlocked(int group, int match_unlocks, int which, int save)
 {
-    return group ? (match_rare & which) != 0 : save != 0;
+    return group ? (match_unlocks & which) != 0 : save != 0;
 }
 
 int gr_pause_shot_allowed(int online, int group, int me, int pauser)

@@ -65,7 +65,7 @@ static struct {
     char my_name[32];                             /* this console's name, as the link sends it */
     uint8_t beacon[LOBBY_BEACON_MAX];
     int beacon_len;
-    uint8_t rare, rare_unsent;     /* this console's LOBBY_RARE_* bits, and 1 until they are on their way to the host */
+    uint8_t unlocks, unlocks_unsent;   /* this console's GR_UNLOCK_* bits, and 1 until they are on their way to the host */
 } G;
 
 /* ---- settings ---- */
@@ -138,7 +138,7 @@ void group_config_load(group_config *c)
 #ifdef MP_SMOKE_TEST
     c->test_vs_matches = group_ini_int(s, "test_vs_matches", 0);
     c->test_nametag = group_ini_int(s, "test_nametag", 0);
-    c->test_rare = group_ini_int(s, "test_rare", 0);
+    c->test_unlocks = group_ini_int(s, "test_unlocks", 0);
 #endif
     c->test_screen_name_fail = group_ini_int(s, "test_screen_name_fail", 0);
     {
@@ -312,7 +312,7 @@ static int lobby_start_match(void)
 {
     unsigned char blk[LOBBY_BLOCK_SIZE];
     lobby_build_block(blk, &G.host_lobby.st, sp_random() & 0xFFFF, G.cfg.delay);
-    blk[LOBBY_BLOCK_FLAGS] |= (unsigned char)(lobby_host_rare(&G.host_lobby) << LOBBY_FLAG_RARE_SHIFT);
+    blk[LOBBY_BLOCK_FLAGS] |= (unsigned char)(lobby_host_unlocks(&G.host_lobby) << LOBBY_FLAG_UNLOCKS_SHIFT);
     if (lw_host_start(blk, sizeof(blk)) != 0) return 0;        /* the last game is still ending; try again */
     memcpy(G.last_block, blk, sizeof(blk));
     G.last_block_ok = 1;
@@ -384,22 +384,22 @@ static void auto_host(void)
     }
 }
 
-/* This console's rare Pokemon, to the host (kept until the command queue has room). */
-static void send_rare(void)
+/* What this console's save has unlocked, to the host (kept until the command queue has room). */
+static void send_unlocks(void)
 {
     uint8_t c[LW_MAX_COMMAND];
-    int n = lobby_cmd_rare(c, G.rare);
-    if (!G.rare_unsent) return;
+    int n = lobby_cmd_unlocks(c, G.unlocks);
+    if (!G.unlocks_unsent) return;
     if (G.host) lobby_host_command(&G.host_lobby, G.my_port < 0 ? 0 : G.my_port, c, n);
     else if (lw_send_command(c, n) != 0) return;
-    G.rare_unsent = 0;
+    G.unlocks_unsent = 0;
 }
 
 static void lobby_service(void)
 {
     if (G.host) {
         int flags = lobby_host_sync(&G.host_lobby, lw_present());
-        send_rare();
+        send_unlocks();
         uint8_t cmd[LW_MAX_COMMAND];
         int from, n;
         while ((n = lw_poll_command(&from, cmd, sizeof(cmd))) > 0) {
@@ -421,7 +421,7 @@ static void lobby_service(void)
         if (!G.view_valid) lobby_publish();
         return;
     }
-    send_rare();
+    send_unlocks();
     if (!(G.view_held && G.view_valid)) {
         unsigned v = lw_lobby_version();
         if (v != G.view_version || !G.view_valid) {
@@ -972,12 +972,12 @@ static void lobby_back(int reset)
 void group_lobby_back(void) { lobby_back(0); }
 void group_lobby_back_reset(void) { lobby_back(1); }
 
-void group_lobby_rare(int rare)
+void group_lobby_unlocks(int unlocks)
 {
     sp_lock();
     if (G.open) {
-        G.rare = (uint8_t)rare;
-        G.rare_unsent = 1;
+        G.unlocks = (uint8_t)unlocks;
+        G.unlocks_unsent = 1;
     }
     sp_unlock();
 }
@@ -1082,7 +1082,7 @@ void group_results_end(const unsigned char *stars, const unsigned char *handicap
 int group_test_value(int which)
 {
     sp_lock();
-    int n = !G.open ? 0 : which == 0 ? G.cfg.test_vs_matches : which == 1 ? G.cfg.test_nametag : which == 2 ? G.cfg.test_rare : 0;
+    int n = !G.open ? 0 : which == 0 ? G.cfg.test_vs_matches : which == 1 ? G.cfg.test_nametag : which == 2 ? G.cfg.test_unlocks : 0;
     sp_unlock();
     return n;
 }

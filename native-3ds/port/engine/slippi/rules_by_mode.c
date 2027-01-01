@@ -20,9 +20,11 @@
     (MP_SR_OFFSCREEN | MP_SR_WHISPY | MP_SR_FD_BG | MP_SR_PS_MONITOR |        \
      MP_SR_PS_LOAD | MP_SR_ONLINE_INIT)
 
-/* Slippi's own choices about how Melee is played. */
+/* Slippi's own choices about how Melee is played, and the random numbers its
+ * unlocked save draws. */
 #define SLIPPI_ONLY                                                           \
-    (MP_SR_NEUTRAL_SPAWN | MP_SR_WOBBLE | MP_SR_FREEZE_GLITCH | MP_SR_LGL)
+    (MP_SR_NEUTRAL_SPAWN | MP_SR_WOBBLE | MP_SR_FREEZE_GLITCH | MP_SR_LGL |   \
+     MP_SR_MUSIC_ROLL)
 
 volatile unsigned mp_slippi_rules_active = ALWAYS;   /* offline until a match says otherwise */
 

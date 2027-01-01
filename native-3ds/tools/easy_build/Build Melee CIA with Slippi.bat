@@ -1,11 +1,11 @@
 @echo off
-rem Melee for New 3DS - Slippi Direct beta: build it and its CIA file from your own disc image.
+rem Melee for New 3DS, with Slippi online play: build the game and its CIA files from your own disc image.
 rem Double-click this file, or drag your Melee .iso onto it.
-title Melee for New 3DS - Slippi Direct beta builder
+title Melee for New 3DS - CIA builder (with Slippi)
 if not exist "%~dp0builder\tools\easy_build\start.ps1" (
     echo The builder's files are missing. Extract the whole zip first:
     echo right-click the zip file, choose "Extract All...", then open the
-    echo extracted folder and double-click "Build Melee Slippi Beta.bat" there.
+    echo extracted folder and double-click "Build Melee CIA with Slippi.bat" there.
     echo.
     pause
     exit /b 1
@@ -26,7 +26,7 @@ if not exist "%PS%" (
     pause
     exit /b 1
 )
-"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0builder\tools\easy_build\start.ps1" "%~1"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0builder\tools\easy_build\start.ps1" "%~1" -Slippi
 echo.
 echo You can close this window now.
 pause

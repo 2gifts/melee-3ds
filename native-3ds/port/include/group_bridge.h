@@ -144,9 +144,9 @@ void mp_platform_group_lobby_back_reset(void);   /* L+R+Start on the stage selec
  * rules menu, 4 name entry, 5 the prize screen); bits 4..7: the doors it is using (bit 4 + n: door n), see
  * MpGroupLobby.in_use. */
 void mp_platform_group_lobby_busy(int busy);
-/* The rare Pokemon this console's save lets out of a Poke Ball (GR_RARE_*). The host allows in a match those that every
- * console in it allows, and sends that in the match block (byte 0x13F, bits 1 and 2). */
-void mp_platform_group_lobby_rare(int rare);
+/* What this console's save has unlocked that a match takes from it (GR_UNLOCK_*). The host keeps what every console in
+ * the match has, and sends that in the match block (byte 0x13F, bits 1 to 6). */
+void mp_platform_group_lobby_unlocks(int unlocks);
 void mp_platform_group_lobby_rules(const MpGroupRules *rules);
 /* What the character and stage selects share every frame, MP_GROUP_MENU_BYTES per console: the C-stick that turns their
  * camera (x, y: -127..127, the stick times 127), then the stage picker's cursor (x, y: gr_sss_cursor_pack's bytes, 0
@@ -180,7 +180,7 @@ void mp_platform_group_sudden_death(void);
  * test_vs_matches=N (as a session's first lobby opens, this save's VS match counters that its unlock checks read are
  * raised to N: a save one match short of a milestone); 1: test_nametag=N (this console's player plays with name tag
  * id N - 1 in group matches, as if chosen on the character select).
- * 2: test_rare=N (this console sends the rare Pokemon bits N - 1). */
+ * 2: test_unlocks=N (this console sends the unlock bits N - 1). */
 int mp_platform_group_test_value(int which);
 
 #endif

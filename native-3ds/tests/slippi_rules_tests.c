@@ -15,6 +15,7 @@ static const struct {
     ROW(FREEZE_GLITCH, 1, 0, 0),
     ROW(WOBBLE,        1, 0, 0),
     ROW(LGL,           1, 0, 0),
+    ROW(MUSIC_ROLL,    1, 0, 0),
     ROW(OFFSCREEN,     1, 1, 0),
     ROW(WHISPY,        1, 1, 0),
     ROW(FD_BG,         1, 1, 0),

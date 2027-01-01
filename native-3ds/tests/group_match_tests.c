@@ -82,13 +82,15 @@ int main(void)
     CHECK(gr_pause_legend_shown(1, 1, 1));
     CHECK(!gr_pause_legend_shown(1, 2, 1));
 
-    /* Mew and Celebi: this save's say outside a group; in one, only the match's bits */
-    CHECK(gr_rare_allowed(0, -1, GR_RARE_MEW, 1) && !gr_rare_allowed(0, -1, GR_RARE_MEW, 0));
-    CHECK(gr_rare_allowed(1, GR_RARE_MEW, GR_RARE_MEW, 0) && !gr_rare_allowed(1, GR_RARE_MEW, GR_RARE_CELEBI, 1));
-    CHECK(!gr_rare_allowed(1, 0, GR_RARE_MEW, 1));
-    CHECK(gr_rare_in_block(0) == 0 && gr_rare_in_block(1) == 0);          /* a sudden death alone allows neither */
-    CHECK(gr_rare_in_block(2) == GR_RARE_MEW && gr_rare_in_block(4) == GR_RARE_CELEBI);
-    CHECK(gr_rare_in_block(7) == (GR_RARE_MEW | GR_RARE_CELEBI) && gr_rare_in_block(0xF8) == 0);
+    /* Mew, Celebi and the stages' other music: this save's say outside a group; in one, only the match's bits */
+    CHECK(gr_unlocked(0, -1, GR_UNLOCK_FIGHTERS, 1) && !gr_unlocked(0, -1, GR_UNLOCK_FIGHTERS, 0));
+    CHECK(gr_unlocked(1, GR_UNLOCK_FIGHTERS, GR_UNLOCK_FIGHTERS, 0) && !gr_unlocked(1, GR_UNLOCK_FIGHTERS, GR_UNLOCK_CELEBI, 1));
+    CHECK(!gr_unlocked(1, 0, GR_UNLOCK_FIGHTERS, 1));
+    CHECK(gr_unlocks_in_block(0) == 0 && gr_unlocks_in_block(1) == 0);          /* a sudden death alone unlocks nothing */
+    CHECK(gr_unlocks_in_block(2) == GR_UNLOCK_FIGHTERS && gr_unlocks_in_block(4) == GR_UNLOCK_CELEBI);
+    CHECK(gr_unlocks_in_block(7) == (GR_UNLOCK_FIGHTERS | GR_UNLOCK_CELEBI) && gr_unlocks_in_block(0x80) == 0);
+    CHECK(gr_unlocks_in_block(GR_UNLOCK_ALL << 1) == GR_UNLOCK_ALL);
+    CHECK(gr_unlocks_in_block(1 | GR_UNLOCK_STAGES << 1) == GR_UNLOCK_STAGES);
     /* pause pictures: on one console the pauser is always the player here; a Slippi match has none; in a group only the
      * pausing port's console takes them */
     for (pauser = 0; pauser < 4; pauser++) {

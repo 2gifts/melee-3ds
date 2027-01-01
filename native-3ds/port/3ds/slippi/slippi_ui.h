@@ -18,6 +18,7 @@ enum {
     SLIPPI_UI_EV_STAGE = 3,      /* arg = stage | alt << 16, or -1 for B */
     SLIPPI_UI_EV_RESULT = 4,     /* arg = 1 won, 0 lost (or no contest by us) */
     SLIPPI_UI_EV_MATCH = 5,      /* the match scene starts */
+    SLIPPI_UI_EV_LOCKED_STAGES = 6, /* arg = the save's locked stages, bit (external id - 1) */
 };
 
 enum { SLIPPI_PHASE_IDLE, SLIPPI_PHASE_SEARCH, SLIPPI_PHASE_CONNECTED, SLIPPI_PHASE_ERROR };

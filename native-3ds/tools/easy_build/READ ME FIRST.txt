@@ -5,6 +5,15 @@ This makes Melee for New 3DS, including CIA files to install on your 3DS,
 from YOUR OWN copy of Super Smash Bros. Melee. Nothing from the game is
 included in this download.
 
+There are two ways to build. Both make the same two games: one with
+everything unlocked, and a fresh save you unlock by playing.
+- "Build Melee CIA.bat": the games, without internet play.
+- "Build Melee CIA with Slippi.bat": also adds the files for 1v1 online play
+  against a friend on Slippi Dolphin (PC). This is a BETA: read
+  "Slippi guide.txt" first. It is an unofficial fan project, not made or
+  supported by Project Slippi, so please do not ask the Slippi team for help.
+You can run the other one later; it reuses the finished work.
+
 What you need
 -------------
 - A Windows 10 or 11 PC (64-bit) with an internet connection.
@@ -14,18 +23,23 @@ What you need
   A .rvz or .gcz file can be turned into an .iso with Dolphin: right-click
   the game > Convert File... > Uncompressed Disc (ISO).
 - A New 3DS, New 3DS XL or New 2DS XL with custom firmware and FBI.
+- For Slippi: a Slippi account (log in to Slippi Launcher on a PC), and a
+  friend with their OWN Slippi account.
 
 How to build
 ------------
 1. Extract this whole zip first: right-click it > Extract All... > Extract.
    (Do not run the builder from inside the zip.)
 2. Open the extracted folder and double-click "Build Melee CIA.bat"
-   (or drag your .iso onto it).
+   or "Build Melee CIA with Slippi.bat" (or drag your .iso onto it).
    If Windows says "Windows protected your PC", click "More info", then
    "Run anyway".
 3. Choose your Melee .iso when asked, then wait. The first build takes
    10 to 30 minutes. Leave the window open. You can use your PC meanwhile.
-4. When it finishes, a folder opens with your files. Follow
+4. With Slippi: if you are logged in to Slippi Launcher on this PC, the
+   builder offers to put that account on the SD card. Type Y to accept. The
+   account file (user.json) is your Slippi login: never share it or post it.
+5. When it finishes, a folder opens with your files. Follow
    "What to do next.txt" in that folder.
 
 If the build stops
@@ -40,7 +54,9 @@ it continues where it stopped. Common fixes:
 
 The builder works in C:\MeleeBuild (or another folder with enough space;
 the window shows where). You can delete that folder once your files are on
-the SD card, or keep it to make future updates faster.
+the SD card, or keep it to make future updates faster. If you let the
+builder add your Slippi account, that folder contains your login: delete it
+if others use this PC.
 
 Help: https://github.com/2gifts/melee-3ds/issues
 Please attach build-log.txt from the MeleeBuild folder.

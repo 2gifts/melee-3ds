@@ -2,6 +2,7 @@
  * joins and leaves, start and stage arbitration, and the match block. Prints "group_lobby: ok" or the first failure.
  * Run by tools/test_group.py. */
 #include "group_lobby.h"
+#include <group_rules.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -34,6 +35,9 @@ static int door(lobby_host *h, int from, int slot, lobby_slot s)
     int n = lobby_cmd_door(c, slot, &s, 0);
     return lobby_host_command(h, from, c, n);
 }
+
+_Static_assert(LOBBY_UNLOCKS == GR_UNLOCK_ALL, "the lobby passes on every unlock the match reads");
+_Static_assert((GR_UNLOCK_ALL << LOBBY_FLAG_UNLOCKS_SHIFT) < 256, "the unlocks fit the block's flags byte");
 
 int main(void)
 {
@@ -700,31 +704,31 @@ int main(void)
         CHECK(lobby_host_command(&u, 0, c, lobby_cmd_stage(c, 0x20, 0)) & LOBBY_START_MATCH);   /* the host's CPU seat picks */
     }
 
-    /* Mew and Celebi: only what every console here allows; one that has not said allows neither */
+    /* Unlocks: only what every console here has; one that has not said has none */
     {
         lobby_host u;
         uint8_t c[8];
-        const int both = LOBBY_RARE_MEW | LOBBY_RARE_CELEBI;
+        const int all = LOBBY_UNLOCKS, some = 0x25;   /* two disagreeing saves, the top bit included */
         lobby_host_init(&u, 0x3);
-        CHECK(lobby_host_rare(&u) == 0);
-        lobby_host_command(&u, 0, c, lobby_cmd_rare(c, both));
-        CHECK(lobby_host_rare(&u) == 0);
-        lobby_host_command(&u, 1, c, lobby_cmd_rare(c, LOBBY_RARE_MEW));
-        CHECK(lobby_host_rare(&u) == LOBBY_RARE_MEW);
-        CHECK(!lobby_host_command(&u, 1, c, 1) && lobby_host_rare(&u) == LOBBY_RARE_MEW);   /* too short */
-        lobby_host_command(&u, 2, c, lobby_cmd_rare(c, 0));                                  /* nobody is on that port */
-        CHECK(lobby_host_rare(&u) == LOBBY_RARE_MEW);
-        lobby_host_command(&u, 1, c, lobby_cmd_rare(c, both));                               /* it unlocked the rest */
-        CHECK(lobby_host_rare(&u) == both);
+        CHECK(lobby_host_unlocks(&u) == 0);
+        lobby_host_command(&u, 0, c, lobby_cmd_unlocks(c, all));
+        CHECK(lobby_host_unlocks(&u) == 0);
+        lobby_host_command(&u, 1, c, lobby_cmd_unlocks(c, some));
+        CHECK(lobby_host_unlocks(&u) == some);
+        CHECK(!lobby_host_command(&u, 1, c, 1) && lobby_host_unlocks(&u) == some);   /* too short */
+        lobby_host_command(&u, 2, c, lobby_cmd_unlocks(c, 0));                                  /* nobody is on that port */
+        CHECK(lobby_host_unlocks(&u) == some);
+        lobby_host_command(&u, 1, c, lobby_cmd_unlocks(c, all));                               /* it unlocked the rest */
+        CHECK(lobby_host_unlocks(&u) == all);
         lobby_host_match_began(&u, 0);
         lobby_host_sync(&u, 0x7);                                                            /* joins in the match */
-        CHECK(lobby_host_rare(&u) == 0);
-        lobby_host_command(&u, 2, c, lobby_cmd_rare(c, both));                               /* taken in any phase */
-        CHECK(lobby_host_rare(&u) == both);
+        CHECK(lobby_host_unlocks(&u) == 0);
+        lobby_host_command(&u, 2, c, lobby_cmd_unlocks(c, all));                               /* taken in any phase */
+        CHECK(lobby_host_unlocks(&u) == all);
         lobby_host_sync(&u, 0x5);
-        CHECK(lobby_host_rare(&u) == both);                                                  /* who left has no say */
+        CHECK(lobby_host_unlocks(&u) == all);                                                  /* who left has no say */
         lobby_host_sync(&u, 0x7);
-        CHECK(lobby_host_rare(&u) == 0);                                                     /* a new console there */
+        CHECK(lobby_host_unlocks(&u) == 0);                                                     /* a new console there */
     }
 
     printf("group_lobby: ok\n");

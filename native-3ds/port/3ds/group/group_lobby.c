@@ -337,9 +337,9 @@ int lobby_cmd_busy(uint8_t *out, int busy, int doors)
     out[0] = LCMD_BUSY; out[1] = (uint8_t)(busy < 0 ? 0 : busy > 255 ? 255 : busy); out[2] = (uint8_t)(doors & 0xF);
     return 3;
 }
-int lobby_cmd_rare(uint8_t *out, int rare)
+int lobby_cmd_unlocks(uint8_t *out, int unlocks)
 {
-    out[0] = LCMD_RARE; out[1] = (uint8_t)(rare & (LOBBY_RARE_MEW | LOBBY_RARE_CELEBI));
+    out[0] = LCMD_UNLOCKS; out[1] = (uint8_t)(unlocks & LOBBY_UNLOCKS);
     return 2;
 }
 int lobby_cmd_results(uint8_t *out, int ready, int advance)
@@ -409,7 +409,7 @@ int lobby_host_sync(lobby_host *h, unsigned present)
         unsigned bit = 1u << i;
         if (!(diff & bit)) continue;
         if (!(present & bit) && (h->st.busy & bit)) { h->st.busy &= ~bit; h->st.busy_why[i] = 0; changed = 1; }   /* a stale bit would block Start */
-        h->rare_by[i] = 0;                             /* whoever is on this port now has not said yet */
+        h->unlocks_by[i] = 0;                             /* whoever is on this port now has not said yet */
         if (!(present & bit) && h->in_use_by[i]) changed |= lobby_host_set_in_use(h, i, 0);  /* its doors are free again */
         if (h->st.phase == LOBBY_MATCH || h->st.phase == LOBBY_RESULTS) {   /* the game owns the doors until its results end */
             /* a leave stays recorded when another console takes the port before the end: lobby_host_match_over
@@ -635,19 +635,19 @@ int lobby_host_command(lobby_host *h, int from, const uint8_t *cmd, int len)
         case LCMD_RESULTS:
             if (len < 3) return 0;
             return lobby_host_results(h, from, cmd[1], cmd[2]);
-        case LCMD_RARE:                            /* in any phase; the running match keeps what it started with */
-            if (len >= 2) h->rare_by[from] = cmd[1] & (LOBBY_RARE_MEW | LOBBY_RARE_CELEBI);
+        case LCMD_UNLOCKS:                            /* in any phase; the running match keeps what it started with */
+            if (len >= 2) h->unlocks_by[from] = cmd[1] & LOBBY_UNLOCKS;
             return 0;
         case LCMD_BACK: return lobby_host_back(h, from, len >= 2 && cmd[1] == 1);
         default: return 0;
     }
 }
 
-int lobby_host_rare(const lobby_host *h)
+int lobby_host_unlocks(const lobby_host *h)
 {
-    int all = h->present ? LOBBY_RARE_MEW | LOBBY_RARE_CELEBI : 0;
+    int all = h->present ? LOBBY_UNLOCKS : 0;
     for (int i = 0; i < LOBBY_SLOTS; ++i)
-        if (h->present >> i & 1) all &= h->rare_by[i];
+        if (h->present >> i & 1) all &= h->unlocks_by[i];
     return all;
 }
 

@@ -37,7 +37,8 @@ extern volatile unsigned mp_slippi_rules_mask;
 #define MP_SR_LGL            (1u << 16) /* LGLExceededGameEnd (online only) */
 #define MP_SR_ONLINE_INIT    (1u << 17) /* InitOnlinePlay's held-A clear */
 #define MP_SR_STAGE_STATE    (1u << 18) /* Castle and Kongo Jungle statics (3.7.0) */
-#define MP_SR_ALL            ((1u << 19) - 1)
+#define MP_SR_MUSIC_ROLL     (1u << 19) /* stage music rolls as with everything unlocked */
+#define MP_SR_ALL            ((1u << 20) - 1)
 
 static inline int mp_slippi_rule(unsigned bit)
 {

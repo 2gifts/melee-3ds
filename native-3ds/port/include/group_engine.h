@@ -55,9 +55,9 @@ int mp_pause_shot_saving(void);
 unsigned mp_group_shot_pad(int frame, unsigned buttons);
 /* 1 when nothing on its way can end the pause under a picture (gr_shot_held); always outside a group. */
 int mp_group_shot_held(void);
-/* it_279C.c, a Poke Ball opening: may Mew / Celebi come out? Outside a group match, vanilla's check of this save. */
-int mp_group_mew_allowed(void);
-int mp_group_celebi_allowed(void);
+/* A Poke Ball opening (it_279C.c) and a stage's choice of music (ground.c): is GR_UNLOCK_* `which` unlocked? In a group
+ * match, on every console in it; otherwise `save`, vanilla's own check of this save. */
+int mp_group_unlocked(int which, int save);
 /* 1 during a group match (on Slippi's online match, online.c). */
 int mp_group_in_match(void);
 /* online_hud.c: greys the name over port n's damage (its console dropped mid-match). */

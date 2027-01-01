@@ -15,6 +15,7 @@
 #include "slippi_ui.h"
 #include "slippi_internal.h"
 #include "slippi_config_text.h"
+#include "slippi_stage_pool.h"
 #include "../lid.h"
 #include "../name_text.h"   /* names in the game's font */
 #include <3ds.h>
@@ -58,6 +59,7 @@ static int user_loaded, history_loaded, frame, pending_start, pending_cancel, sf
 static int in_match;          /* from both locked in to the end of the game */
 static int notice_wait;       /* frames before a button closes a new notice */
 static unsigned stage_used;   /* stages drawn from the pool this connection */
+static uint32_t stage_locked; /* the stages this save has not unlocked (slippi_stage_bit) */
 static char history[SLIPPI_HISTORY_MAX][SLIPPI_CODE_MAX + 1];
 
 static void load_settings(void);
@@ -164,34 +166,23 @@ static void fetch_suggestion(void)
     }
 }
 
-/* Dolphin's getRandomStage: the server's legal stages, no repeat until all
- * were drawn. */
+/* One of the server's legal stages that this save has unlocked. The opponent's
+ * pick is theirs: it may be one that is locked here. */
 static int random_stage(void)
 {
     static const uint8_t fallback[] = {0x2, 0x3, 0x8, 0x1C, 0x1F, 0x20};
-    const uint8_t *pool = fallback;
-    int count = (int) sizeof fallback, left = 0, i, pick;
+    uint8_t pool[16];
+    int count;
     sp_lock();
-    if (g_slippi.match.stage_count > 0) {
-        pool = g_slippi.match.stages;
-        count = g_slippi.match.stage_count;
-    }
+    count = g_slippi.match.stage_count;
+    if (count > (int) sizeof pool) count = sizeof pool;
+    if (count > 0) memcpy(pool, g_slippi.match.stages, (size_t) count);
     sp_unlock();
-    if (count > 16) count = 16;
-    for (i = 0; i < count; i++) if (!(stage_used & (1u << i))) left++;
-    if (!left) {
-        stage_used = 0;
-        left = count;
+    if (count <= 0) {
+        count = sizeof fallback;
+        memcpy(pool, fallback, sizeof fallback);
     }
-    pick = (int) (sp_random() % (uint32_t) left);
-    for (i = 0; i < count; i++) {
-        if (stage_used & (1u << i)) continue;
-        if (pick-- == 0) {
-            stage_used |= 1u << i;
-            return pool[i];
-        }
-    }
-    return 0x1F;
+    return slippi_stage_pick(pool, count, stage_locked, &stage_used, sp_random());
 }
 
 static void send_selections(void)
@@ -790,6 +781,9 @@ void slippi_ui_event(int event, int arg)
         sent = 0;
         games++;
         changed();
+        break;
+    case SLIPPI_UI_EV_LOCKED_STAGES:
+        stage_locked = (uint32_t) arg;
         break;
     case SLIPPI_UI_EV_MATCH:
         in_match = started;

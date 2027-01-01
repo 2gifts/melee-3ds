@@ -13,12 +13,11 @@ Every download is pinned and hash-checked. The disc's files, and everything
 made from them, stay on this computer. Each step can be repeated: a build
 that stops (window closed, connection lost) continues the next time.
 
-  python tools/easy_build.py --work C:\\MeleeBuild [--iso PATH]
+  python tools/easy_build.py --work C:\\MeleeBuild [--iso PATH] [--slippi]
 
-The Slippi Direct beta builder (tools/make_builder_zip.py --slippi, which
-writes BUILDER_VARIANT) builds only the beta: its own HOME Menu title and
-3ds/melee-slippi/ folder next to the regular game, Slippi's menu files made
-from the disc, and, if the user agrees, their Slippi account from this PC.
+"Build Melee CIA with Slippi.bat" adds --slippi: the same two games, plus
+Slippi's menu files made from the disc and, if the user agrees, their Slippi
+account from this PC. Without those files the games hide Online Play.
 """
 import argparse
 import ctypes
@@ -55,7 +54,6 @@ ENGINE_FILES = 1010      # compiled engine files, for the progress display
 SLPCSS = ('https://raw.githubusercontent.com/project-slippi/dolphin/41a7a3a110ed52999486ae1901c8fbb9a63d4f13/'
           'Data/Sys/GameFiles/GALE01/slpCSS.dat',
           '3b1a3f254b37cf5ce4f56b38d237d9809d0b11e72d05320f0e56fa3abd7a1692')
-VARIANT = (HERE/'BUILDER_VARIANT').read_text().strip() if (HERE/'BUILDER_VARIANT').exists() else 'main'
 # Tool outputs and caches in the builder's folder; never copied as source.
 NOT_SOURCE = {'.toolchain', 'build', 'dist', 'assets', 'upstream', 'references', '__pycache__'}
 
@@ -250,14 +248,14 @@ def check_iso(iso):
 
 # --- steps ----------------------------------------------------------------------------
 class Build:
-    def __init__(self, work, iso):
+    def __init__(self, work, iso, slippi=False):
         self.work = work
         self.iso = iso
         self.src = work/'source'
         self.python = Path(sys.executable)
         self.git = work/'git'
-        self.slippi = VARIANT == 'slippi'
-        self.out = work/('Melee Slippi Beta for 3DS' if self.slippi else 'Melee for 3DS')
+        self.slippi = slippi
+        self.out = work/'Melee for 3DS'
         self.progress_file = work/'progress.json'
         self.version = (HERE/'BUILDER_VERSION').read_text().strip() if (HERE/'BUILDER_VERSION').exists() else 'dev'
         self.done = self.load_progress()
@@ -286,20 +284,41 @@ class Build:
     def source(self):
         """Copy the builder's source into the work folder (short, ASCII path)."""
         marker = self.src/'BUILDER_VERSION'
-        if self.src.resolve() == HERE.resolve():
+        src, here = self.src.resolve(), HERE.resolve()
+        if src == here:
             return
-        current = marker.read_text().strip() if marker.exists() else None
-        if current == self.version and (self.src/'tools/build_game.py').exists():
+        if src in here.parents or here in src.parents:
+            raise Stop(f'The builder and its work folder are inside one another:\n{here}\n{src}\n'
+                       'Move the extracted builder somewhere else, such as your Desktop, and start it there.')
+        current = marker.read_text(errors='replace').strip() if marker.exists() else None
+        built = (self.src/'tools/build_game.py').exists()
+        if current == self.version != 'dev' and built:
             return
-        if current is not None and current != self.version:
-            # A different builder version: rebuild, but keep downloads and
-            # the extracted disc (both verified again by the tools).
+        if current is None and not built and self.src.is_dir() and any(self.src.iterdir()):
+            raise Stop(f'This folder has files in it that the builder did not make:\n{self.src}\n'
+                       'Nothing was changed. Move or rename that folder, then run the builder again.')
+        # The real version goes in last: a copy that stops halfway is made again.
+        self.src.mkdir(parents=True, exist_ok=True)
+        if marker.exists():
+            os.chmod(marker, 0o600)  # it may have been copied read-only
+        marker.write_text('copying\n')
+        if current != self.version:
+            # A different builder version, or the folder was deleted: rebuild, but
+            # keep downloads and the extracted disc (the tools verify both again).
+            self.progress_file.unlink(missing_ok=True)
             for name in ('build', 'dist'):
                 shutil.rmtree(self.src/name, ignore_errors=True)
             self.done.clear()
+        # A file the new version no longer has must not be built. Only what the
+        # builder brings is replaced: anything else here is the user's own.
+        skip = NOT_SOURCE | {marker.name}
+        for entry in HERE.iterdir():
+            if entry.name not in skip:
+                remove_entry(self.src/entry.name)
         top = str(HERE)
         shutil.copytree(HERE, self.src, dirs_exist_ok=True,
-                        ignore=lambda d, names: [n for n in names if n in NOT_SOURCE and (d == top or n == '__pycache__')])
+                        ignore=lambda d, names: [n for n in names if n in skip and (d == top or n == '__pycache__')])
+        marker.write_text(self.version + '\n')
 
     # 2
     def prerequisites(self):
@@ -372,11 +391,6 @@ class Build:
         def progress():
             done = len(list(objects.glob('*.sha256'))) if objects.exists() else 0
             return f', about {min(99, done*100//ENGINE_FILES)}% compiled'
-        if self.slippi:
-            self.tool('tools/build_game.py', '--release', '--profile', 'slippi', progress=progress,
-                      fail='Compiling the game failed.')
-            self.mark('compile')
-            return
         self.tool('tools/build_game.py', '--release', progress=progress,
                   fail='Compiling the game failed.')
         self.tool('tools/build_game.py', '--release', '--profile', 'fresh', '--skip-engine',
@@ -392,9 +406,6 @@ class Build:
             self.tool('tools/slippi/slippi_files.py', 'assets/GALE01/files', 'dist/native-alpha/3ds/melee/slippi/files',
                       '--slpcss', self.work/'downloads/slpCSS.dat',
                       fail='Making the Slippi menu files from your disc failed.')
-            self.tool('tools/package_cia.py', '--generated-banner', '--profile', 'slippi',
-                      fail='Making the CIA file failed.')
-            return
         for profile in ('unlocked', 'fresh'):
             self.tool('tools/package_cia.py', '--generated-banner', '--profile', profile,
                       fail='Making the CIA file failed.')
@@ -407,27 +418,23 @@ class Build:
         melee = dist/'native-alpha/3ds/melee'
         for path in sorted(melee.rglob('*')):
             parts = path.relative_to(melee).parts
-            # The beta adds Slippi's menu files and never replaces melee.3dsx.
+            # An earlier run with Slippi may have left its menu files in dist.
             wanted = 'files' in parts[:1] or (self.slippi and parts[:2] == ('slippi', 'files'))
-            if path.is_file() and (wanted or (path.suffix == '.3dsx' and not self.slippi)):
+            if path.is_file() and (wanted or path.suffix == '.3dsx'):
                 link_or_copy(path, sd/'3ds/melee'/path.relative_to(melee))
-        if self.slippi:
-            link_or_copy(dist/'native-alpha/3ds/melee-slippi/melee-slippi.3dsx', sd/'3ds/melee-slippi/melee-slippi.3dsx')
-            link_or_copy(dist/'home-menu/melee-slippi-beta.cia', sd/'cias/melee-slippi-beta.cia')
-        else:
-            for name in ('melee-3ds.cia', 'melee-3ds-fresh.cia'):
-                link_or_copy(dist/'home-menu'/name, sd/'cias'/name)
+        for name in ('melee-3ds.cia', 'melee-3ds-fresh.cia'):
+            link_or_copy(dist/'home-menu'/name, sd/'cias'/name)
         for name in ('THIRD_PARTY_NOTICES.md', 'CITRO3D-LICENSE.txt', 'DOLPHIN-LICENSE.txt', 'ENET-LICENSE.txt'):
             if (dist/'native-alpha'/name).exists():
                 link_or_copy(dist/'native-alpha'/name, self.out/'Licenses'/name)
         next_steps = NEXT_STEPS_SLIPPI if self.slippi else NEXT_STEPS
         (self.out/'What to do next.txt').write_text(next_steps.format(work=self.work), encoding='utf-8')
+        guide = self.out/'Slippi guide.txt'
+        guide.unlink(missing_ok=True)
         if self.slippi:
-            guide = self.src/'docs/slippi/SLIPPI_BETA.md'
-            if guide.exists():
-                shutil.copyfile(guide, self.out/'Slippi beta guide.txt')
+            shutil.copyfile(self.src/'docs/slippi/SLIPPI_BETA.md', guide)
 
-    # 7 (Slippi beta)
+    # 7 (with Slippi)
     def account(self):
         """Offer the Slippi account from this PC's Slippi Launcher. Its login key
         stays in the SD folder; it is never printed or written to the log."""
@@ -465,6 +472,18 @@ def remove_tree(path):
         func(target)
     if path.exists():
         shutil.rmtree(path, onexc=writable)
+
+
+def remove_entry(path):
+    if path.is_symlink():
+        path.unlink()  # never what it points to
+    elif path.is_junction():
+        path.rmdir()
+    elif path.is_dir():
+        remove_tree(path)
+    elif path.exists():
+        os.chmod(path, 0o600)
+        path.unlink()
 
 
 def link_or_copy(source, dest):
@@ -505,19 +524,18 @@ Problems? The full log is {work}\\build-log.txt. Please attach it when
 asking for help at https://github.com/2gifts/melee-3ds/issues
 """
 
-NEXT_STEPS_SLIPPI = """Melee for New 3DS - Slippi Direct beta - your build is ready
-============================================================
+NEXT_STEPS_SLIPPI = """Melee for New 3DS, with Slippi - your build is ready
+====================================================
 
-This is a BETA. It plays Slippi Direct (connect code) matches against a
-friend on Slippi Dolphin (PC). Read "Slippi beta guide.txt" for how it
-works and how it differs from Slippi on a PC.
+Slippi online play is a BETA. It plays Direct (connect code) matches against
+a friend on Slippi Dolphin (PC). Read "Slippi guide.txt" for how it works
+and how it differs from Slippi on a PC.
 
 1. Put your 3DS's SD card in this computer.
 
 2. Open the "Copy to SD card" folder. Select everything inside it (the "3ds"
    and "cias" folders) and copy it to the SD card. If Windows asks about
    files that already exist, choose "Replace the files in the destination".
-   This adds the beta next to the regular game; it does not replace it.
 
 3. Your Slippi account. If the builder did not add it, copy user.json from
    %APPDATA%\\Slippi Launcher\\netplay\\User\\Slippi\\user.json
@@ -526,20 +544,25 @@ works and how it differs from Slippi on a PC.
 
 4. Safely eject the SD card and put it back in your 3DS.
 
-5. On the 3DS, open FBI, then choose: SD > cias, and install
-     melee-slippi-beta.cia     Melee: Slippi Direct beta (green icon)
-   Homebrew Launcher users can start 3ds/melee-slippi/melee-slippi.3dsx.
+5. On the 3DS, open FBI, then choose: SD > cias. Install:
+     melee-3ds.cia        Super Smash Bros. Melee (everything unlocked)
+     melee-3ds-fresh.cia  Melee: Fresh Save (unlock things by playing)
+   You can install one or both. They keep separate saves, and both can play
+   online.
 
 6. Start it, then choose 1-P Mode > Online Play > Direct. Pick your fighter, press
    START, type your friend's connect code and confirm. Your friend chooses
    Direct in Slippi Launcher and types your code.
 
-Keep the 3ds/melee/files folder on the SD card: both the regular game and
-the beta read the game files from there. The beta keeps its own saves in
-3ds/melee/saves/slippi (copied once from the regular game's saves).
+Keep the 3ds/melee/files and 3ds/melee/slippi folders on the SD card: the
+game reads its files from there. Homebrew Launcher users can also start
+melee.3dsx.
 
-Problems? Right after the problem, copy SD:/3ds/melee/game.log and your
-friend's replay (.slp) from the PC, and report it at
+Did you use the separate Slippi beta app (green icon)? These two replace it.
+"Slippi guide.txt" says how to keep its save.
+
+Problems online? Right after the problem, copy SD:/3ds/melee/game.log and
+your friend's replay (.slp) from the PC, and report it at
 https://github.com/2gifts/melee-3ds/issues (choose "Slippi beta problem").
 The build log is {work}\\build-log.txt.
 """
@@ -690,6 +713,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--work', type=Path, required=True)
     ap.add_argument('--iso', type=Path)
+    ap.add_argument('--slippi', action='store_true', help="Add Slippi's menu files, which turn on Online Play")
     ap.add_argument('--no-sd', action='store_true', help='Do not offer to copy to an SD card')
     ap.add_argument('--no-open', action='store_true', help='Do not open the result folder')
     args = ap.parse_args()
@@ -704,11 +728,11 @@ def main():
     try:
         lock = single_instance(work)  # noqa: F841 - held until the process exits
         check_clock()
-        build = Build(work, args.iso)
+        build = Build(work, args.iso, args.slippi)
         extracted = (build.src/'assets/GALE01/manifest.json').exists()
         steps = 8 if build.slippi else 7
         if build.slippi:
-            say('Slippi Direct beta: builds the beta next to the regular game, not instead of it.')
+            say('With Slippi: adds the files for online play (1-P Mode > Online Play).')
         say(f'Step 1 of {steps}: Checking your disc image')
         if not extracted:
             if not build.iso:

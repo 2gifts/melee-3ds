@@ -1,7 +1,8 @@
-# Started by "Build Melee CIA.bat". Picks the work folder, fetches a private
+# Started by "Build Melee CIA.bat" and, with -Slippi, by "Build Melee CIA with
+# Slippi.bat" (the same build plus Slippi's menu files). Picks the work folder, fetches a private
 # copy of Python (pinned and hash-checked) and runs tools\easy_build.py with it.
 # Set MELEE_BUILD_DIR to choose the work folder yourself.
-param([string]$Iso = '')
+param([string]$Iso = '', [switch]$Slippi)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -11,11 +12,9 @@ $PythonSha256 = '46A4DA5529A92D18FF894911F6E6033A8253198D705B8161BF28C9123C87D46
 $NeedBytes = 8GB
 $Builder = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Issues = 'https://github.com/2gifts/melee-3ds/issues'
-# The Slippi Direct beta builder (BUILDER_VARIANT) works in its own folder,
-# so it never disturbs a regular build.
-$VariantFile = Join-Path $Builder 'BUILDER_VARIANT'
-$Slippi = (Test-Path $VariantFile) -and ((Get-Content $VariantFile -Raw).Trim() -eq 'slippi')
-$Folder = if ($Slippi) { 'MeleeSlippiBuild' } else { 'MeleeBuild' }
+# Both share the folder, so running the other one later only adds or leaves out
+# the Slippi files.
+$Folder = 'MeleeBuild'
 
 function Stop-Build($Message) {
     Write-Host ''
@@ -93,8 +92,8 @@ function Test-Python($Python) {
 
 try {
     if ($Slippi) {
-        Write-Host 'Melee for New 3DS - Slippi Direct BETA builder'
-        Write-Host '=============================================='
+        Write-Host 'Melee for New 3DS - CIA builder, with Slippi'
+        Write-Host '============================================'
     } else {
         Write-Host 'Melee for New 3DS - CIA builder'
         Write-Host '==============================='
@@ -168,6 +167,7 @@ try {
 
     $arguments = @((Join-Path $Builder 'tools\easy_build.py'), '--work', $Work)
     if ($Iso) { $arguments += @('--iso', $Iso) }
+    if ($Slippi) { $arguments += '--slippi' }
     & $Python @arguments
     exit $LASTEXITCODE
 } catch {

@@ -209,6 +209,14 @@ FIXES = {
          '    }\n'
          '    if (gp == NULL) {\n'
          '        HSD_GObjFree(gobj);\n', 1),
+        # General/Unlock All (Datel): Ground_801C24F8 only rolls for the
+        # alternate music when the save has unlocked something. On the PC all
+        # of it is, so a save that lacks some must still draw the number.
+        ('gm_IsCKindUnlocked(CKind_Mars) &&', '(mp_slippi_rule(MP_SR_MUSIC_ROLL) || gm_IsCKindUnlocked(CKind_Mars)) &&', 1),
+        ('gm_IsCKindUnlocked(CKind_CLink) &&', '(mp_slippi_rule(MP_SR_MUSIC_ROLL) || gm_IsCKindUnlocked(CKind_CLink)) &&', 1),
+        ('Toy_803048C0(0x11A) &&', '(mp_slippi_rule(MP_SR_MUSIC_ROLL) || Toy_803048C0(0x11A)) &&', 1),
+        ('gm_80164ABC() &&', '(mp_slippi_rule(MP_SR_MUSIC_ROLL) || gm_80164ABC()) &&', 1),
+        ('gm_80164600() &&', '(mp_slippi_rule(MP_SR_MUSIC_ROLL) || gm_80164600()) &&', 1),
     ],
     'melee/gr/grpstadium.c': [
         _decl('#include "grpstadium.h"\n'),

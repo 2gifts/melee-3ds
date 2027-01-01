@@ -22,6 +22,7 @@ Every replay in `Documents/Slippi` carries its code list (event 0x3D). The list 
 |---|---|---|---|---|
 | UCF 0.84 | `UCF` | on | on | on |
 | Neutral spawns, no wobbling, freeze glitch fix | `NEUTRAL_SPAWN`, `WOBBLE`, `FREEZE_GLITCH` | on | off | off |
+| Stage music rolls as with everything unlocked | `MUSIC_ROLL` | on | off | off |
 | Ledge-grab limit message | `LGL` | on (online matches only) | off | off |
 | Off-screen damage | `OFFSCREEN` | on | on | off |
 | Whispy, FD background, Stadium monitor | `WHISPY`, `FD_BG`, `PS_MONITOR` | on | on | off |
@@ -32,7 +33,7 @@ Every replay in `Documents/Slippi` carries its code list (event 0x3D). The list 
 | Screen KO falls, dynamics fix | `DEAD_UP_FALL`, `DYNAMICS` | on | on | on |
 | No switch: always on | `NANA_DET`, `PS_LIVE_VIEW` | on | on | on |
 
-- **Local wireless** keeps what prevents desyncs. The gameplay choices would be safe there too, but they are Slippi's rules, not Melee's.
+- **Local wireless** keeps what prevents desyncs. `MUSIC_ROLL` is off there because group play settles the music (and Mew and Celebi) by what every console in the match has unlocked (`tools/group_edits/group_unlocks.py`). The gameplay choices would be safe there too, but they are Slippi's rules, not Melee's.
 - **Offline** matches the GameCube, apart from UCF. With `PS_LOAD` off, a Stadium transformation's file loads in the background, so its start can vary by a few frames, as on the GameCube.
 - **Screen KO falls and the dynamics fix** are on offline too, by decision (2026-12-31). Slippi made them to stop drawing from changing the match, and that matters here in every mode. The GameCube draws every frame; the 3DS skips draws when it is behind, so the original code would not reliably give the GameCube's result.
   - *Screen KO falls:* the original copies the position drawn in front of the camera into the fighter's real position, which Nana reads from Popo. With the fix only the model follows the camera.
@@ -68,7 +69,8 @@ The coordinator calls both setters before the match.
 | Costume bound check (8016ded4, 8013c388) | not ported | Costume ids only (CSS/costume parts). The game info block already carries the final costumes. |
 | C-Stick in Single Player (8016b480) | not ported | Changes only 8016b41c, which answers "no" in VS (2), debug VS (0x0E) and online (8) anyway. |
 | Unrestricted camera / C-stick pan while paused (80452f54…, 8002cb34) | not ported | Pause camera only; no simulation runs while paused. |
-| Unlock all, default rules (stock, 4 stocks, 8 min, no items, singles stages), random stage/CSS music, menu, CSS, nametag, memcard, salty runback, debug menu, FoD-in-doubles | not ported (out of scope) | The match rules come from the game info block; no in-match effect. |
+| **Unlock all** (UnlockAll.bin, the five checks that `Ground_801C24F8` makes) | `ground.c`: `MP_SR_MUSIC_ROLL` | On some stages the alternate music needs an unlocked fighter, stage or trophy, and the random number is only drawn if the save has it. On the PC every check says yes, so a save that lacks some must still draw it. Only the draw matters: Slippi's Random Stage Music changes the odds, not the number of draws. Nothing else is unlocked: the 3DS player picks from their own save. |
+| Default rules (stock, 4 stocks, 8 min, no items, singles stages), random stage/CSS music, menu, CSS, nametag, memcard, salty runback, debug menu, FoD-in-doubles | not ported (out of scope) | The match rules come from the game info block; no in-match effect. |
 
 The two UCF fixes:
 

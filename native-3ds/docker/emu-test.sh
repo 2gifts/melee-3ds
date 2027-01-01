@@ -9,13 +9,13 @@
 #   docker/emu-test.sh shell                      # a shell in the test container
 #   docker/emu-test.sh --clean                    # remove the test image (the work volume is build.sh's)
 #
-# Prerequisite: docker/build.sh (with MELEE_VARIANT=slippi to match the volume below) has run once, so the
+# Prerequisite: docker/build.sh --slippi (with MELEE_VOLUME set to the volume below) has run once, so the
 # work volume holds the toolchain and the extracted disc. build-dev then compiles the development build the
 # tests need (it carries the test-input hooks; release builds do not). The first build-dev takes as long as
 # a release build (an hour or more); later ones are incremental.
 #
 # Environment:
-#   MELEE_VOLUME   work volume (default melee3ds-slippi-work, the one MELEE_VARIANT=slippi builds use)
+#   MELEE_VOLUME   work volume (default melee3ds-slippi-work)
 #   MELEE_TEST_OUT where test logs and records land (default native-3ds/build/emu-test)
 #   MELEE_GRAPHICS emulator renderer: opengl (default) or software
 #   MELEE_CFL_RES  your console's CFL_Res.dat: every emulator profile installs it as the Mii resource title, so Mii

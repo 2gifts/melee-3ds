@@ -152,6 +152,19 @@ static void css_notice_frame(void)
     }
 }
 
+/* The stages this save has not unlocked, for the random first stage. */
+static int locked_stages(void)
+{
+    u32 locked = 0;
+    int id;
+    for (id = 1; id <= 32; id++) {
+        if (!gm_80164430((u16) id)) {
+            locked |= 1u << (id - 1);
+        }
+    }
+    return (int) locked;
+}
+
 static void css_enter(GameModeState* state)
 {
     CSSData* css = gm_GetGameModeStateEnterData(state);
@@ -172,6 +185,7 @@ static void css_enter(GameModeState* state)
     slpcss = NULL;
     notice_shown = 0;
     mp_dialog_scene();
+    mp_platform_slippi_ui_event(6 /* LOCKED_STAGES */, locked_stages());
     mp_platform_slippi_ui_event(1 /* CSS_ENTER */, 0);
     ahead_local = ahead_remote = -1;
     mp_platform_slippi_ahead_shared();

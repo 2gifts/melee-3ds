@@ -270,13 +270,20 @@ int gr_list_can_pick(const GrList *l);
  * console shows them only while its own port holds the pause. Asked each time the legend is drawn, so a pause taken
  * later by someone else (the dropped pauser's pause ends, another port pauses) is asked about afresh. */
 int gr_pause_legend_shown(int group, int me, int pauser);
-/* Mew and Celebi: vanilla lets each out of a Poke Ball only when this save has unlocked enough. In a group every console
- * must decide alike, so the match's own bits count instead (GR_RARE_*; the flags byte of its block, 0x13F): those that
- * every console's save allowed as it started. `save`: what this save says. */
-#define GR_RARE_MEW 1
-#define GR_RARE_CELEBI 2
-int gr_rare_in_block(unsigned flags);
-int gr_rare_allowed(int group, int match_rare, int which, int save);
+/* What a match takes from the save: Mew and Celebi leave a Poke Ball, and a stage may play its other music, only when
+ * this save has unlocked enough (and the random number for that music is drawn only then). In a group every console must
+ * decide alike, so the match's own bits count instead (GR_UNLOCK_*; the flags byte of its block, 0x13F): what every
+ * console's save had unlocked as it started. `save`: what this save says. */
+#define GR_UNLOCK_FIGHTERS 1     /* every fighter: Mew, and some stages' music */
+#define GR_UNLOCK_CELEBI 2
+#define GR_UNLOCK_MARTH 4        /* this and the rest: other stages' music (Ground_801C24F8) */
+#define GR_UNLOCK_YOUNG_LINK 8
+#define GR_UNLOCK_TROPHY 16      /* GR_MUSIC_TROPHY */
+#define GR_UNLOCK_STAGES 32      /* every stage */
+#define GR_UNLOCK_ALL 63
+#define GR_MUSIC_TROPHY 0x11A
+int gr_unlocks_in_block(unsigned flags);
+int gr_unlocked(int group, int match_unlocks, int which, int save);
 /* Pause pictures (port/engine/pause_shot.c): only the pauser takes them, so in a group only the console whose port holds
  * the pause. `online`: a Slippi online match is running (a group match runs on one too); outside a group it has none. */
 int gr_pause_shot_allowed(int online, int group, int me, int pauser);

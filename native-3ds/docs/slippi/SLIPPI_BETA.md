@@ -2,9 +2,7 @@
 
 Play Melee on your New 3DS against a friend on **Slippi Dolphin (PC)**, using Slippi's **Direct** mode. Each of you types the other's connect code, and you play 1v1 online.
 
-**[Download the beta (v0.1.0, pre-release)](https://github.com/2gifts/melee-3ds/releases/tag/slippi-beta-v0.1.0)**: `Melee-3DS-Slippi-Beta-Builder-v0.1.0.zip`.
-
-**This is a beta.** It works well in testing, but it is new, and you may hit bugs. It installs **next to** the regular Melee for New 3DS and never replaces it. Please read "How it differs from Slippi on a PC" below before your first match.
+**This is a beta.** It works well in testing, but it is new, and you may hit bugs. It is part of both regular games (everything unlocked, and the fresh save): build them with Slippi's files, add your Slippi account, and **Online Play** appears in 1-P Mode. Please read "How it differs from Slippi on a PC" below before your first match.
 
 This is an unofficial fan project. It is **not made, endorsed or supported by Project Slippi**, so please do not ask the Slippi team for help with it. Report problems here instead (see [Reporting a problem](#reporting-a-problem)).
 
@@ -32,7 +30,7 @@ This is an unofficial fan project. It is **not made, endorsed or supported by Pr
 - **Slippi's online menus:** 1-P Mode → Online Play → Direct, and Slippi's online character select screen with your name, your code, the connection status and your opponent's name.
 - **Code entry** on a touch-screen keyboard, or with the buttons. Recent codes are remembered.
 - **Stage selection the Slippi way:**
-  - the first stage is random;
+  - the first stage is random (from the stages your save has unlocked, when it is the 3DS's pick);
   - after that, the loser of the last game picks;
   - **frozen Pokémon Stadium** is available (press Z on the stage select screen, or tap the switch).
 - **Quick chat:**
@@ -54,14 +52,14 @@ This is an unofficial fan project. It is **not made, endorsed or supported by Pr
 
 3DS-vs-3DS play has not been tested.
 
-The beta only uses Direct, between two people who choose to play each other. It never enters Slippi's Ranked or Unranked queues.
+Online play only uses Direct, between two people who choose to play each other. It never enters Slippi's Ranked or Unranked queues.
 
 ---
 
 ## What you need
 
 - **A New Nintendo 3DS, New 3DS XL or New 2DS XL**, with custom firmware and FBI, the same as the regular port. Original 3DS and 2DS models are not supported.
-- **Your own US Melee v1.02 disc image** (`.iso`), the same one the regular builder uses.
+- **Your own US Melee v1.02 disc image** (`.iso`).
 - **A Slippi account.** Make one in [Slippi Launcher](https://slippi.gg) on a PC; you'll copy one file from it to the SD card.
 - **A friend on PC** with Slippi Launcher and their **own** Slippi account. You cannot play against your own account.
 - **Wi-Fi** your 3DS can use. The 3DS only uses 2.4 GHz Wi-Fi, so stay close to the router.
@@ -71,37 +69,53 @@ The beta only uses Direct, between two people who choose to play each other. It 
 
 ## Build and install
 
-The beta has its own one-click builder, **`Melee-3DS-Slippi-Beta-Builder`**. It works exactly like the regular builder.
+The regular builder has two launchers. Both make the same two games; one also adds the files for online play.
 
-1. Download **`Melee-3DS-Slippi-Beta-Builder-v0.1.0.zip`** from the [beta release page](https://github.com/2gifts/melee-3ds/releases/tag/slippi-beta-v0.1.0) and **extract it** (right-click → Extract All).
-2. Double-click **`Build Melee Slippi Beta.bat`** and choose your Melee `.iso`.
-3. Wait. The first build takes 10–30 minutes, and you can keep using your PC.
+| Double-click | Online Play |
+|---|---|
+| **`Build Melee CIA.bat`** | Hidden |
+| **`Build Melee CIA with Slippi.bat`** | In 1-P Mode, once your Slippi account is on the SD card |
+
+1. Download **`Melee-3DS-CIA-Builder`** from the [releases page](https://github.com/2gifts/melee-3ds/releases) and **extract it** (right-click → Extract All).
+2. Double-click **`Build Melee CIA with Slippi.bat`** and choose your Melee `.iso`.
+3. Wait. The first build takes 10–30 minutes, and you can keep using your PC. If you already built without Slippi, only the new files are added.
 4. **Slippi account step.** The builder looks for a Slippi Launcher login on this PC.
    - If it finds one, it shows the display name and connect code and asks whether to put that account on the SD card. Type **Y** to add it.
    - If it doesn't find one, follow [Set up your Slippi account](#set-up-your-slippi-account) yourself.
    - If your SD card already has a **different** Slippi account, the builder keeps the one on the card.
 5. If your 3DS's SD card is plugged in, the builder offers to copy everything. Otherwise, follow **"What to do next.txt"** in the folder that opens.
 
-The builder works in its own folder, `C:\MeleeSlippiBuild`, separate from the regular `C:\MeleeBuild`.
+On macOS or Linux, use `docker/build.sh --slippi` ([Docker guide](../../docker/README.md)).
 
 **What it puts on the SD card:**
 
 | Path | What it is |
 |---|---|
-| `cias/melee-slippi-beta.cia` | The HOME Menu app, **"Melee: Slippi Direct beta"** (green disc icon). Install it with FBI. |
-| `3ds/melee-slippi/melee-slippi.3dsx` | The same beta for the Homebrew Launcher |
-| `3ds/melee/files/` | The game files, **shared** with the regular game (nothing is duplicated) |
-| `3ds/melee/slippi/files/` | Slippi's online menus, made from your disc, and Slippi's character-select art |
+| `cias/melee-3ds.cia` | **Super Smash Bros. Melee**, everything unlocked (red disc icon). Install it with FBI. |
+| `cias/melee-3ds-fresh.cia` | **Melee: Fresh Save**, which you unlock by playing (blue disc icon). Install either or both. |
+| `3ds/melee/*.3dsx` | The same games for the Homebrew Launcher |
+| `3ds/melee/files/` | The game files, shared by both |
+| `3ds/melee/slippi/files/` | Slippi's online menus, made from your disc, and Slippi's character-select art. Without them, Online Play is hidden. |
 | `3ds/melee/slippi/user.json` | Your Slippi account, if you let the builder add it |
 
-**Install:** on the 3DS, open **FBI → SD → cias → melee-slippi-beta.cia → Install CIA**. It appears on the HOME Menu as its own app, next to the regular Melee.
+To turn online play off again, delete `SD:/3ds/melee/slippi/files/`.
 
-**Saves:**
-- The beta keeps its own saves in `3ds/melee/saves/slippi/`.
-- The first time it starts, it copies your regular game's saves (name tags, rules, records) into that folder. After that, the two never share saves.
-- The beta never writes to the regular game's saves.
+### Playing online with a fresh save
 
-**Updating:** download the newer beta builder, build again, copy the "Copy to SD card" folder over, and reinstall the CIA in FBI.
+- You can only pick the **fighters and stages your save has unlocked**.
+- When the 3DS picks the random first stage, it picks one you have unlocked. On a new save, that is Fountain of Dreams, Pokémon Stadium or Yoshi's Story.
+- **Your opponent can pick anything.** You play against fighters and on stages you haven't unlocked, and they stay locked in your save. That includes the first stage, when it is their console's pick that counts.
+- Online matches don't count towards unlocking anything.
+
+### Coming from the separate beta app
+
+Version 0.1.0 was its own app, **"Melee: Slippi Direct beta"** (green icon), with its own save. The two games above replace it, and use the Slippi account and files already on your SD card.
+
+- **To keep that app's save**, before you delete anything: back up `SD:/3ds/melee/saves/unlocked/`, then copy the `.gci` files from `SD:/3ds/melee/saves/slippi/` into it. This **replaces** the everything-unlocked game's save.
+- Then you can delete the old app in FBI or System Settings, and the folders `SD:/3ds/melee-slippi/` and `SD:/3ds/melee/saves/slippi/`.
+- On your PC, you can delete the old builder's `MeleeSlippiBuild` folder (usually `C:\MeleeSlippiBuild`). It takes several GB and may hold a copy of your `user.json`, so don't share it.
+
+**Updating:** download the newest builder, run **Build Melee CIA with Slippi** again, copy the "Copy to SD card" folder over, and reinstall the CIAs in FBI.
 
 ---
 
@@ -125,7 +139,7 @@ The 3DS plays online as **your Slippi account**, using the `user.json` file that
 
 ## Play a match
 
-1. Start **Melee: Slippi Direct beta** from the HOME Menu (or `melee-slippi` in the Homebrew Launcher).
+1. Start either Melee from the HOME Menu (or the Homebrew Launcher).
 2. From the main menu, choose **1-P Mode → Online Play → Direct**, where Slippi has it.
 3. **Pick your fighter**, then press **START**.
 4. **Type your friend's connect code** (for example `ABCD#123`) on the touch-screen keyboard, or with the Circle Pad / D-pad and A. Then press **OK**.
@@ -176,7 +190,7 @@ Slippi on PC uses **rollback netcode**:
 
 ### Side by side
 
-| | Slippi PC vs PC | 3DS vs PC (this beta) |
+| | Slippi PC vs PC | 3DS vs PC |
 |---|---|---|
 | Netcode | Rollback on both sides | 3DS: delay-based (waits). PC: rollback. |
 | Your input delay | Your delay setting (default 2) | Your delay setting (default 2), plus a short wait when inputs are late |
@@ -214,7 +228,7 @@ Slippi on PC uses **rollback netcode**:
 
 | What you see | What to do |
 |---|---|
-| **Online Play** is not in **1-P Mode** | Either there is no Slippi account on the SD card (`user.json` is missing): see [Set up your Slippi account](#set-up-your-slippi-account). Or the Slippi menu files are missing from `SD:/3ds/melee/slippi/files/`: copy the builder's "Copy to SD card" folder again. |
+| **Online Play** is not in **1-P Mode** | Either there is no Slippi account on the SD card (`user.json` is missing): see [Set up your Slippi account](#set-up-your-slippi-account). Or the Slippi menu files are missing from `SD:/3ds/melee/slippi/files/`: build with **Build Melee CIA with Slippi** and copy its "Copy to SD card" folder again. |
 | **"Please enable wireless and try again"** | Wireless communication is off. Press OK, press HOME, turn it on in the HOME Menu settings, then search again. |
 | **"Please connect to Wi-Fi and try again"** | Wireless is on, but the 3DS isn't connected to Wi-Fi. If you just turned wireless on or opened the console, wait a few seconds and search again. Otherwise, check the connection in System Settings > Internet Settings, and that you're close to the router. |
 | **"Wi-Fi connection lost. Connect and try again."** | The 3DS lost its Wi-Fi connection while searching or connected. Wait for it to reconnect, then search again. |
@@ -226,7 +240,8 @@ Slippi on PC uses **rollback netcode**:
 | **Choppy or freezing** gameplay | See [Tips for a smooth connection](#tips-for-a-smooth-connection). |
 | **DISCONNECTED** in a match | The connection dropped. The match ends and you return to the character select screen; search again to rematch. |
 | **DESYNC DETECTED** | A bug. Please [report it](#reporting-a-problem) with the log and the PC's replay. |
-| Your old name tags are missing | The beta copies your saves only the first time it starts. Delete `SD:/3ds/melee/saves/slippi/` to copy them again on the next start. |
+| A fighter or stage is missing | The fresh save only has what you have unlocked. Use the everything-unlocked game to play online with all of them. |
+| The name tags or rules from the old beta app are missing | It had its own save: see [Coming from the separate beta app](#coming-from-the-separate-beta-app). |
 
 ---
 

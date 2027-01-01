@@ -1,18 +1,18 @@
 """Make the one-click builder download for a GitHub release.
 
   python tools/make_builder_zip.py 1.1.0 [--allow-dirty]
-  python tools/make_builder_zip.py 0.1.0 --slippi   (the Slippi Direct beta builder)
 
 The zip holds only this repository's tracked native-3ds source; the user's
 disc supplies the game. Layout:
 
-  Melee 3DS CIA Builder/Build Melee CIA.bat   (tools/easy_build/)
+  Melee 3DS CIA Builder/Build Melee CIA.bat               (tools/easy_build/)
+  Melee 3DS CIA Builder/Build Melee CIA with Slippi.bat   the same, plus Slippi's menu files
   Melee 3DS CIA Builder/READ ME FIRST.txt
+  Melee 3DS CIA Builder/Slippi guide.txt                  (docs/slippi/SLIPPI_BETA.md)
   Melee 3DS CIA Builder/builder/...            (native-3ds, BUILDER_VERSION)
 
---slippi: "Melee 3DS Slippi Beta Builder", with tools/easy_build/slippi/'s
-.bat and READ ME and BUILDER_VARIANT=slippi. slpCSS.dat (Slippi's art) is
-left out; the builder downloads it, pinned, from project-slippi/dolphin.
+slpCSS.dat (Slippi's art) is left out; the builder downloads it, pinned, from
+project-slippi/dolphin.
 """
 import argparse
 import subprocess
@@ -38,9 +38,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('version')
     ap.add_argument('--allow-dirty', action='store_true', help='Include uncommitted changes (testing only)')
-    ap.add_argument('--slippi', action='store_true', help='The Slippi Direct beta builder')
     args = ap.parse_args()
-    top = 'Melee 3DS Slippi Beta Builder' if args.slippi else TOP
     if not args.allow_dirty and git('status', '--porcelain', '--', '.').strip():
         raise SystemExit('native-3ds has uncommitted changes; commit them or pass --allow-dirty')
     names = git('ls-files', '-z', '--', '.').split('\0')
@@ -54,12 +52,11 @@ def main():
     if bad:
         raise SystemExit(f'Refusing to package game or build files: {bad[:5]}')
     stamp = time.localtime(int(git('log', '-1', '--format=%ct').strip()))[:6]
-    out = ROOT/(f'dist/Melee-3DS-Slippi-Beta-Builder-v{args.version}.zip' if args.slippi
-                else f'dist/Melee-3DS-CIA-Builder-v{args.version}.zip')
+    out = ROOT/f'dist/Melee-3DS-CIA-Builder-v{args.version}.zip'
     out.parent.mkdir(parents=True, exist_ok=True)
 
     def add(z, arcname, data):
-        info = zipfile.ZipInfo(f'{top}/{arcname}', stamp)
+        info = zipfile.ZipInfo(f'{TOP}/{arcname}', stamp)
         info.compress_type = zipfile.ZIP_DEFLATED
         info.external_attr = 0o644 << 16
         if Path(arcname).suffix.lower() in WINDOWS_TEXT:
@@ -68,18 +65,12 @@ def main():
 
     with zipfile.ZipFile(out, 'w') as z:
         easy = ROOT/'tools/easy_build'
-        if args.slippi:
-            add(z, 'Build Melee Slippi Beta.bat', (easy/'slippi/Build Melee Slippi Beta.bat').read_bytes())
-            add(z, 'READ ME FIRST.txt', (easy/'slippi/READ ME FIRST.txt').read_bytes())
-            add(z, 'Slippi beta guide.txt', (ROOT/'docs/slippi/SLIPPI_BETA.md').read_bytes())
-        else:
-            add(z, 'Build Melee CIA.bat', (easy/'Build Melee CIA.bat').read_bytes())
-            add(z, 'READ ME FIRST.txt', (easy/'READ ME FIRST.txt').read_bytes())
+        for name in ('Build Melee CIA.bat', 'Build Melee CIA with Slippi.bat', 'READ ME FIRST.txt'):
+            add(z, name, (easy/name).read_bytes())
+        add(z, 'Slippi guide.txt', (ROOT/'docs/slippi/SLIPPI_BETA.md').read_bytes())
         for name in names:
             add(z, f'builder/{name}', (ROOT/name).read_bytes())
-        add(z, 'builder/BUILDER_VERSION', (f'slippi-{args.version}' if args.slippi else args.version).encode() + b'\n')
-        if args.slippi:
-            add(z, 'builder/BUILDER_VARIANT', b'slippi\n')
+        add(z, 'builder/BUILDER_VERSION', args.version.encode() + b'\n')
     print(f'{out} ({out.stat().st_size/1e6:.1f} MB, {len(names)} source files)')
 
 

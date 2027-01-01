@@ -22,6 +22,7 @@
 #include <melee/mn/mnname.h>
 #include <melee/mn/types.h>
 #include <melee/pl/player.h>
+#include <melee/ty/toy.h>
 #include <group_bridge.h>
 #include <group_engine.h>
 #include <group_rules.h>
@@ -182,28 +183,26 @@ static void stars_from_lobby(void)
     }
 }
 
-/* Mew and Celebi (group_rules.h): what the running group match allows; -1 outside one. */
-static int match_rare = -1;
+/* What every console in the running group match has unlocked (GR_UNLOCK_*, group_rules.h); -1 outside one. */
+static int match_unlocks = -1;
 
 /* This save's own answer, for the host. Sent each time the lobby opens: the last match may have unlocked something. */
-static void send_rare(void)
+static void send_unlocks(void)
 {
-    int rare = (gm_80164ABC() ? GR_RARE_MEW : 0) | (gm_80165084() ? GR_RARE_CELEBI : 0);
+    int unlocks = (gm_80164ABC() ? GR_UNLOCK_FIGHTERS : 0) | (gm_80165084() ? GR_UNLOCK_CELEBI : 0) |
+                  (gm_IsCKindUnlocked(CKind_Mars) ? GR_UNLOCK_MARTH : 0) |
+                  (gm_IsCKindUnlocked(CKind_CLink) ? GR_UNLOCK_YOUNG_LINK : 0) |
+                  (Toy_803048C0(GR_MUSIC_TROPHY) ? GR_UNLOCK_TROPHY : 0) | (gm_80164600() ? GR_UNLOCK_STAGES : 0);
     int test = mp_platform_group_test_value(2);
     if (test > 0) {
-        rare = test - 1;   /* tests: test_rare */
+        unlocks = test - 1;   /* tests: test_unlocks */
     }
-    mp_platform_group_lobby_rare(rare);
+    mp_platform_group_lobby_unlocks(unlocks);
 }
 
-int mp_group_mew_allowed(void)
+int mp_group_unlocked(int which, int save)
 {
-    return gr_rare_allowed(match_rare >= 0, match_rare, GR_RARE_MEW, gm_80164ABC());
-}
-
-int mp_group_celebi_allowed(void)
-{
-    return gr_rare_allowed(match_rare >= 0, match_rare, GR_RARE_CELEBI, gm_80165084());
+    return gr_unlocked(match_unlocks >= 0, match_unlocks, which, save);
 }
 
 void mp_group_css_enter(GameModeState* state)
@@ -229,7 +228,7 @@ void mp_group_css_enter(GameModeState* state)
         }
     }
     stars_from_lobby();
-    send_rare();
+    send_unlocks();
     gmVsMelee_EnterCss(state, gmVsMelee_GetVsData(), VS_MELEE);
 }
 
@@ -859,8 +858,8 @@ void mp_group_match_begin(StartMeleeData* data, int local_index, const unsigned 
 {
     MpGroupLobby lobby;
     int i, j;
-    match_rare = gr_rare_in_block(block[0x13F]);
-    logf_("Group: every console allows: Mew %d, Celebi %d\n", mp_group_mew_allowed(), mp_group_celebi_allowed());
+    match_unlocks = gr_unlocks_in_block(block[0x13F]);
+    logf_("Group: every console has unlocked: 0x%02x\n", match_unlocks, 0);
     if (block[0x13F] & 1) {
         /* A sudden death: the tied match's block, set up as vanilla does from that match's result (the tied players
          * at 1 stock and 300 %, the others out; this console's copy of the result is every console's). The scene set
@@ -928,6 +927,6 @@ void mp_group_match_begin(StartMeleeData* data, int local_index, const unsigned 
 void mp_group_match_exit(void)
 {
     tag_active = 0;
-    match_rare = -1;
+    match_unlocks = -1;
     mp_platform_group_game_end();   /* the results screen follows; the host reopens the lobby when it ends */
 }

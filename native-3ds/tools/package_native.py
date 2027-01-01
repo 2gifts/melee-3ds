@@ -16,8 +16,6 @@ package=ROOT/'dist/native-alpha'
 # Either or both save profiles: melee.3dsx (everything unlocked) and
 # melee-fresh.3dsx (fresh save, built with --profile fresh).
 binaries=[package/'3ds/melee'/name for name in ('melee.3dsx','melee-fresh.3dsx') if (package/'3ds/melee'/name).is_file()]
-binaries+=[p for p in [package/'3ds/melee-slippi/melee-slippi.3dsx'] if p.is_file()]  # the Slippi Direct beta
-binaries+=[p for p in [package/'3ds/melee-slippi/melee-slippi.3dsx'] if p.is_file()]  # the Slippi Direct beta
 if not binaries:raise SystemExit('Build with tools/build_game.py --release [--profile fresh] first')
 source=ROOT/'assets/GALE01/files';dest=package/'3ds/melee/files'
 manifest=json.loads((source.parent/'manifest.json').read_text())

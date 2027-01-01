@@ -6,8 +6,13 @@ Docker. This is a port of the Windows builder's toolchain to Linux; it uses the
 same pinned compiler, SDK and source revisions.
 
 ```sh
-native-3ds/docker/build.sh "/path/to/Melee 1.02.ciso" [output-dir]
+native-3ds/docker/build.sh "/path/to/Melee 1.02.ciso" [output-dir]            # without Slippi
+native-3ds/docker/build.sh --slippi "/path/to/Melee 1.02.ciso" [output-dir]   # with Slippi online play
 ```
+
+Both make the same two games (everything unlocked, and a fresh save). `--slippi` adds
+Slippi's menu files to the SD card folder; without them the games hide **Online Play**.
+Copy your `user.json` to the card yourself ([Slippi guide](../docs/slippi/SLIPPI_BETA.md)).
 
 The first build downloads and compiles everything. It took under 3 minutes on an
 8-core Apple Silicon Mac with a fast connection and the Docker image already
@@ -53,13 +58,13 @@ clears it, but for every project on your computer, so the script leaves it alone
 conversion step is needed. Other formats (RVZ, WIA, NKit, GCZ) must still be
 converted to a plain ISO in Dolphin first.
 
-## Emulator tests (Slippi beta)
+## Emulator tests
 
 `docker/emu-test.sh` runs the Azahar-based Slippi tests, including the
 two-console `online_pair_test.py`, without installing anything on the host:
 
 ```sh
-MELEE_VARIANT=slippi MELEE_VOLUME=melee3ds-slippi-work docker/build.sh "<disc>" out   # once
+MELEE_VOLUME=melee3ds-slippi-work docker/build.sh --slippi "<disc>" out   # once
 MELEE_VOLUME=melee3ds-slippi-work docker/emu-test.sh build-dev   # the development build the tests need
 docker/emu-test.sh pair --games 1 --end-frame 600
 docker/emu-test.sh net pc-pair
