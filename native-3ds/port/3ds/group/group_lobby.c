@@ -342,6 +342,13 @@ int lobby_cmd_unlocks(uint8_t *out, int unlocks)
     out[0] = LCMD_UNLOCKS; out[1] = (uint8_t)(unlocks & LOBBY_UNLOCKS);
     return 2;
 }
+int lobby_cmd_tag(uint8_t *out, const uint8_t *tag, int handicap)
+{
+    out[0] = LCMD_TAG;
+    memcpy(out + 1, tag, LOBBY_TAG_BYTES);
+    out[1 + LOBBY_TAG_BYTES] = (uint8_t)(handicap >= 1 && handicap <= 9 ? handicap : 0);
+    return 2 + LOBBY_TAG_BYTES;
+}
 int lobby_cmd_results(uint8_t *out, int ready, int advance)
 {
     out[0] = LCMD_RESULTS; out[1] = ready ? 1 : 0; out[2] = (uint8_t)(advance < 0 ? 0 : advance > 2 ? 2 : advance);
@@ -409,6 +416,9 @@ int lobby_host_sync(lobby_host *h, unsigned present)
         unsigned bit = 1u << i;
         if (!(diff & bit)) continue;
         if (!(present & bit) && (h->st.busy & bit)) { h->st.busy &= ~bit; h->st.busy_why[i] = 0; changed = 1; }   /* a stale bit would block Start */
+        memset(h->own_tag[i], 0, LOBBY_TAG_BYTES);
+        h->own_hc[i] = 0;
+        h->own_known &= ~bit;
         h->unlocks_by[i] = 0;                             /* whoever is on this port now has not said yet */
         if (!(present & bit) && h->in_use_by[i]) changed |= lobby_host_set_in_use(h, i, 0);  /* its doors are free again */
         if (h->st.phase == LOBBY_MATCH || h->st.phase == LOBBY_RESULTS) {   /* the game owns the doors until its results end */
@@ -498,17 +508,31 @@ int lobby_can_start(const lobby_state *s)
     return used >= 2;
 }
 
-int lobby_host_set_door(lobby_host *h, int slot, const lobby_slot *s)
+/* owner: the edit comes from the console on this port, so its tag is that player's choice. */
+static int set_door(lobby_host *h, int slot, const lobby_slot *s, int owner)
 {
-    if (slot < 0 || slot >= LOBBY_SLOTS || h->st.phase != LOBBY_CSS) return 0;
     lobby_slot n = *s;
     sanitize_slot(&n);
     if (n.kind != LOBBY_HUMAN) memset(n.tag, 0, sizeof(n.tag));       /* only a Human door shows a name tag */
     if (n.kind == LOBBY_HUMAN && !(h->present & (1u << slot)) && h->st.slot[slot].kind != LOBBY_HUMAN) n.kind = LOBBY_CPU;   /* no console there */
     int changed = 0;
-    if (n.kind == LOBBY_HUMAN) {
+    /* Opened (or its team changed) by another console: with its own console's tag at once. That console would put it
+     * back itself, but Start can come before it does, and a match is played with the doors as they are then. */
+    if (n.kind == LOBBY_HUMAN && !owner) {
+        memcpy(n.tag, h->own_tag[slot], LOBBY_TAG_BYTES);
+        /* Auto: the handicap is that tag's, not the CPU's. A fixed one is the door's own, whoever plays on it. */
+        if (h->st.rules.handicap == 1 && h->own_hc[slot]) n.handicap = h->own_hc[slot];
+    }
+    if (n.kind == LOBBY_HUMAN && owner) {
+        if (h->st.rules.handicap == 1) h->own_hc[slot] = n.handicap;
+        else if (memcmp(h->own_tag[slot], n.tag, LOBBY_TAG_BYTES)) h->own_hc[slot] = 0;   /* not known for this tag */
+        memcpy(h->own_tag[slot], n.tag, LOBBY_TAG_BYTES);
+        h->own_known |= 1u << slot;
+    }
+    if (n.kind == LOBBY_HUMAN && (h->own_known >> slot & 1)) {
         /* Vanilla clears a port's stars when its name tag changes (and never when its controller is unplugged or plugged
-         * in): compare with the port's last Human tag, so a console that leaves and comes back keeps them. */
+         * in): compare with the port's last Human tag, so a console that leaves and comes back keeps them. Nor when a
+         * door is switched to CPU and back: a tag is compared only once its own console has given it. */
         if (h->last_tag_ok[slot] && memcmp(h->last_tag[slot], n.tag, LOBBY_TAG_BYTES) && h->st.stars[slot]) {
             h->st.stars[slot] = 0;
             changed = LOBBY_CHANGED;
@@ -519,6 +543,11 @@ int lobby_host_set_door(lobby_host *h, int slot, const lobby_slot *s)
     if (!memcmp(&n, &h->st.slot[slot], sizeof(n))) return changed;
     h->st.slot[slot] = n;
     return LOBBY_CHANGED;
+}
+
+int lobby_host_set_door(lobby_host *h, int slot, const lobby_slot *s)
+{
+    return slot < 0 || slot >= LOBBY_SLOTS || h->st.phase != LOBBY_CSS ? 0 : set_door(h, slot, s, 1);
 }
 
 int lobby_host_start(lobby_host *h, int from)
@@ -558,6 +587,11 @@ int lobby_host_back(lobby_host *h, int from, int reset)
 int lobby_host_set_rules(lobby_host *h, const lobby_rules *r)
 {
     if (!memcmp(r, &h->st.rules, sizeof(*r))) return 0;
+    if (r->handicap != h->st.rules.handicap && r->handicap == 1) {
+        /* each Human door's console sends its Auto handicap, if it is another; the others' are as they gave them */
+        for (int i = 0; i < LOBBY_SLOTS; ++i)
+            if (h->st.slot[i].kind == LOBBY_HUMAN) h->own_hc[i] = h->st.slot[i].handicap;
+    }
     h->st.rules = *r;
     return LOBBY_CHANGED;
 }
@@ -582,7 +616,7 @@ int lobby_host_edit_door(lobby_host *h, int from, int slot, const lobby_slot *s,
     if (base && kind == base - 1 && cur->kind != base - 1) return 0;
     /* in another console's hands (vanilla: a door whose slider, token or name tag list is in use cannot be toggled) */
     if (((h->st.in_use & ~h->in_use_by[from]) >> slot & 1) && kind != cur->kind) return 0;
-    return lobby_host_set_door(h, slot, s);
+    return h->st.phase != LOBBY_CSS ? 0 : set_door(h, slot, s, from == slot);
 }
 
 int lobby_host_set_busy(lobby_host *h, int port, int busy)
@@ -638,6 +672,18 @@ int lobby_host_command(lobby_host *h, int from, const uint8_t *cmd, int len)
         case LCMD_UNLOCKS:                            /* in any phase; the running match keeps what it started with */
             if (len >= 2) h->unlocks_by[from] = cmd[1] & LOBBY_UNLOCKS;
             return 0;
+        case LCMD_TAG: {
+            if (len < 2 + LOBBY_TAG_BYTES) return 0;
+            int first = !(h->own_known >> from & 1);
+            memcpy(h->own_tag[from], cmd + 1, LOBBY_TAG_BYTES);
+            h->own_hc[from] = cmd[1 + LOBBY_TAG_BYTES] <= 9 ? cmd[1 + LOBBY_TAG_BYTES] : 0;
+            h->own_known |= 1u << from;
+            /* another console opened the door before this came, and may have pressed Start too: it gets its tag now */
+            if (!first || h->st.slot[from].kind != LOBBY_HUMAN) return 0;
+            if (h->st.phase != LOBBY_CSS && (h->st.phase != LOBBY_STAGE || h->st.stage_picked)) return 0;
+            lobby_slot s = h->st.slot[from];
+            return set_door(h, from, &s, 0);
+        }
         case LCMD_BACK: return lobby_host_back(h, from, len >= 2 && cmd[1] == 1);
         default: return 0;
     }
@@ -739,7 +785,10 @@ int lobby_host_results_over(lobby_host *h, const uint8_t *stars, const uint8_t *
     for (int i = 0; i < LOBBY_SLOTS; ++i) {
         if (stars) h->st.stars[i] = stars[i];
         lobby_slot *l = &h->st.slot[i];
-        if (handicap && handicap[i] >= 1 && handicap[i] <= 9 && l->kind != LOBBY_EMPTY) l->handicap = handicap[i];
+        if (handicap && handicap[i] >= 1 && handicap[i] <= 9 && l->kind != LOBBY_EMPTY) {
+            l->handicap = handicap[i];
+            if (l->kind == LOBBY_HUMAN) h->own_hc[i] = handicap[i];
+        }
     }
     return changed;
 }

@@ -192,15 +192,18 @@ int main(void)
     {
         GrByte start[4] = { 0, 3, 9, 12 }, pk[4] = { 0, 1, 0, 3 }, hc[4];
         unsigned write;
-        CHECK(gr_results_auto_hc(1, 0, start, pk, 0, 0, fake_rule, NULL, hc, &write));
+        CHECK(gr_results_auto_hc(1, 0, start, pk, 0, 1, 0, fake_rule, NULL, hc, &write));
         CHECK(rule_hc[0] == 5 && rule_hc[1] == 3 && rule_hc[2] == 9 && rule_hc[3] == 5);   /* unknown -> 5 */
         CHECK(hc[0] == 6 && hc[1] == 4 && hc[2] == 10 && hc[3] == 0);                       /* empty door: 0 */
         CHECK(write == 0x1);                          /* a joiner keeps only its own Human door */
-        CHECK(gr_results_auto_hc(1, 0, start, pk, 2, 1, fake_rule, NULL, hc, &write) && write == 0x6);   /* host: CPUs */
+        CHECK(gr_results_auto_hc(1, 0, start, pk, 2, 1, 1, fake_rule, NULL, hc, &write) && write == 0x6);   /* host: CPUs */
+        /* not played with this player's own handicap: not kept; a CPU on the host's own port is not that player's */
+        CHECK(gr_results_auto_hc(1, 0, start, pk, 0, 0, 0, fake_rule, NULL, hc, &write) && write == 0 && hc[0] == 6);
+        CHECK(gr_results_auto_hc(1, 0, start, pk, 1, 0, 1, fake_rule, NULL, hc, &write) && write == 0x2);
         /* nothing after a cancelled match or without auto handicap */
         hc[0] = 9;
-        CHECK(!gr_results_auto_hc(1, 1, start, pk, 0, 0, fake_rule, NULL, hc, &write) && write == 0 && hc[0] == 0);
-        CHECK(!gr_results_auto_hc(0, 0, start, pk, 0, 0, fake_rule, NULL, hc, &write) && write == 0);
+        CHECK(!gr_results_auto_hc(1, 1, start, pk, 0, 1, 0, fake_rule, NULL, hc, &write) && write == 0 && hc[0] == 0);
+        CHECK(!gr_results_auto_hc(0, 0, start, pk, 0, 1, 0, fake_rule, NULL, hc, &write) && write == 0);
     }
 
     /* the names on the results windows: the ports Human when the match began */

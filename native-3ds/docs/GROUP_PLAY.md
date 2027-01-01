@@ -52,7 +52,10 @@ You land in the host's lobby. To play on your own instead, press **B** to go bac
 The lobby is Melee's character select screen, shared by every console. The four doors are the four ports: **port 1 is
 the host**, and each console that joins takes the next free port.
 
-- **Pick your fighter, costume and name tag** as usual.
+- **Pick your fighter, costume and name tag** as usual. Your Versus name tag goes on your door, whichever port you get
+  and whoever opens it, and comes back if the door is switched to CPU and back. Versus and lobbies share it, and the
+  last one you started a match with is still there after you close the game. Choose the top entry of the list (your
+  fighter's name) to stop using it.
 - **Anyone can add a CPU** or close a door, including doors no console sits in. A door that someone else is using (a
   slider, the name tag list, name entry) can't be changed until they finish.
 - **The gameplay is the original game's**, plus UCF. Slippi's own choices (neutral spawns, no wobbling, no freeze glitch)

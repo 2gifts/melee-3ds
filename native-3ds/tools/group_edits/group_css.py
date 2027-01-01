@@ -27,6 +27,7 @@ untouched. What it does to the VS character select (mncharsel.c):
     older view instead of undoing another console's switch.
   * A joiner shows the host's rules: every rules read in mncharsel.c goes through mp_css_game_rules() (the banner, the
     handicap mode), and each door's handicap is the value of the console that owns it (mp_css_auto_hc, the lobby).
+  * This console's remembered name tag goes on its door whenever the door becomes Human.
 The stage select (mnstagesel.c) forwards the first pick and Back to the lobby and leaves when the host does.
 Name entry (mnnamenew.c) opened for this console's door reads pad 0 (mp_group_menu_pad).
 """
@@ -453,6 +454,17 @@ static void mp_css_sync(void)
         }
         hc_mode = mp_css_game_rules()->handicap;
     }
+    /* This console's remembered name tag (port/engine/name_tag.c), whenever its door becomes Human, whoever
+     * switched it: applying a door blanks its tag. Before the doors are read, so it goes out as an edit, and
+     * only when the host takes edits. */
+    {
+        u8 now[MP_CSS_DOOR], view[MP_CSS_DOOR];
+        mp_css_read_door(mp_css_my(), now);
+        mp_css_view_door(mp_css_my(), view);
+        if (gr_css_tag_ready(mp_css_applied_ok, mp_lob.phase == 0, mp_css_watching(), now, view)) {
+            mp_css_restore_tag(mp_css_my());
+        }
+    }
     for (d = 0; d < 4; d++) {
         u8 now[MP_CSS_DOOR], view[MP_CSS_DOOR];
         GrCssSyncIn in;
@@ -463,6 +475,7 @@ static void mp_css_sync(void)
         in.mine = d == mp_css_my();
         in.owned_elsewhere = mp_css_owned_elsewhere(d);
         in.watching = mp_css_watching();
+        in.css_phase = mp_lob.phase == 0;
         in.now = now;
         in.view = view;
         act = gr_css_sync_door(&mp_css_sync_st[d], &in, &spare, &why);

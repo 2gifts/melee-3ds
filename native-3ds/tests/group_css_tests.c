@@ -260,6 +260,7 @@ static void put_plan(void)
     CHECK(p.remote_held && p.ckind == -1);
 }
 
+static int css_phase = 1;
 static int sync(GrCssSync *s, int applied_ok, int mine, int elsewhere, int watching_, const GrByte *now,
                 const GrByte *view, int *spare, int *why)
 {
@@ -268,6 +269,7 @@ static int sync(GrCssSync *s, int applied_ok, int mine, int elsewhere, int watch
     in.mine = mine;
     in.owned_elsewhere = elsewhere;
     in.watching = watching_;
+    in.css_phase = css_phase;
     in.now = now;
     in.view = view;
     return gr_css_sync_door(s, &in, spare, why);
@@ -296,6 +298,21 @@ static void door_sync(void)
     door_bytes(view, 0, 4, 0, 0, 3, 1, 0);
     act = sync(&s, 0, 1, 0, 0, now, view, &spare, &why);
     CHECK(act == GR_SYNC_SEND && spare == 0 && s.pending == 12 && why == GR_SYNC_QUIET);
+    /* ... but not before the host listens (its results are still up): the lobby's is shown */
+    memset(&s, 0, sizeof s);
+    css_phase = 0;
+    CHECK(sync(&s, 0, 1, 0, 0, now, view, &spare, &why) == 0 && s.pending == 0);
+    CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == (GR_SYNC_PUT | GR_SYNC_REREAD));
+    css_phase = 1;
+    /* this console's name tag goes on before that send; never where the lobby's door wins, or before the host listens */
+    CHECK(gr_css_tag_ready(0, 1, 0, now, view) && gr_css_tag_ready(1, 1, 0, now, view));
+    CHECK(!gr_css_tag_ready(0, 0, 0, now, view) && !gr_css_tag_ready(1, 0, 0, now, view));
+    CHECK(!gr_css_tag_ready(0, 1, 1, now, view) && !gr_css_tag_ready(1, 1, 1, now, view));
+    view[0] = 2;
+    CHECK(!gr_css_tag_ready(0, 1, 0, now, view));
+    view[0] = 0;
+    now[5] = 0;
+    CHECK(!gr_css_tag_ready(0, 1, 0, now, view));
     /* another door at the first build: only taken as applied */
     memset(&s, 0, sizeof s);
     CHECK(sync(&s, 0, 0, 1, 0, now, view, &spare, &why) == 0 && memcmp(s.applied, now, GR_DOOR_BYTES) == 0);
@@ -330,6 +347,46 @@ static void door_sync(void)
     memcpy(s.applied, now, GR_DOOR_BYTES);
     door_bytes(view, 0, 14, 1, 0, 3, 2, 0);
     CHECK(sync(&s, 1, 0, 1, 0, now, view, &spare, &why) == GR_SYNC_PUT && memcmp(s.applied, view, GR_DOOR_BYTES) == 0);
+
+    /* my door, back to Human by another console with the tag I had before I chose none: shown, then told once */
+    memset(&s, 0, sizeof s);
+    door_bytes(now, 1, 9, 0, 0, 3, 1, 0);
+    memcpy(s.applied, now, GR_DOOR_BYTES);
+    door_bytes(view, 0, 9, 0, 0, 3, 1, 0);
+    view[6] = 0x82;
+    view[7] = 0x60;
+    CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == (GR_SYNC_PUT | GR_SYNC_REREAD));
+    door_bytes(now, 0, 9, 0, 0, 3, 1, 0);
+    memcpy(s.applied, now, GR_DOOR_BYTES);
+    {
+        GrCssSync other = s;
+        CHECK(sync(&other, 1, 0, 1, 0, now, view, &spare, &why) == 0);   /* never for another console's door */
+    }
+    css_phase = 0;
+    CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == 0);          /* kept until the host listens */
+    css_phase = 1;
+    CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == GR_SYNC_SEND && spare == 1 && why == GR_SYNC_SENT);
+    for (i = 0; i < 40; i++) {
+        CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == 0);      /* not again, even if it stays */
+    }
+    memset(view + 6, 0, 8);
+    for (i = 0; i < 3; i++) {
+        CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == 0);      /* the lobby took it */
+    }
+    /* the same for the handicap: another console opened the door, and it has the CPU's (3), not this player's (5) */
+    memset(&s, 0, sizeof s);
+    door_bytes(now, 0, 9, 1, 0, 3, 1, 5);
+    door_bytes(view, 0, 9, 1, 0, 3, 1, 3);
+    memcpy(s.applied, now, GR_DOOR_BYTES);
+    CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == (GR_SYNC_PUT | GR_SYNC_REREAD));
+    {
+        GrCssSync other = s;
+        CHECK(sync(&other, 1, 0, 1, 0, now, view, &spare, &why) == 0);   /* not for another console's door */
+    }
+    CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == GR_SYNC_SEND && spare == 1);
+    for (i = 0; i < 40; i++) {
+        CHECK(sync(&s, 1, 1, 0, 0, now, view, &spare, &why) == 0);      /* once */
+    }
 
     /* another console's Human door: its fighter changed here without it (this scene's doing): restored, never sent */
     memset(&s, 0, sizeof s);

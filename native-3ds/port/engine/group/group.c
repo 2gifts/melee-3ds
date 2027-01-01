@@ -2,6 +2,7 @@
  * results -> back), the results screen's presses, the stars and auto handicap after a match, the CPU takeover of a
  * dropped console's fighter, and remote players' name tags. The network and the lobby are
  * native (port/3ds/group, through group_bridge.h). */
+#include <name_tag.h>
 #include <stdio.h>
 #include <string.h>
 #include <dolphin/pad.h>
@@ -200,6 +201,21 @@ static void send_unlocks(void)
     mp_platform_group_lobby_unlocks(unlocks);
 }
 
+/* The tag this console will put on its door, and its handicap for it, to the host. Another console can open the door, and
+ * Start come, before this one's character select is up to do it. */
+static void send_tag(void)
+{
+    unsigned char text[8] = { 0 };
+    int i, tag = mp_name_tag_offer(), port = mp_platform_slippi_net_local_index();
+    const char* name = tag < 0x78 ? GetNameText(tag) : NULL;
+    s8* hc = port >= 0 && port < 4 ? gmMainLib_8015CE44(port, tag) : NULL;
+    for (i = 0; name != NULL && i < 8 && name[i] != 0; i++) {
+        text[i] = (unsigned char) name[i];
+    }
+    mp_platform_group_lobby_tag(text, hc != NULL ? *hc : 0);
+    logf_("Group: this console's tag %d and handicap %d to the host\n", tag, hc != NULL ? *hc : 0);
+}
+
 int mp_group_unlocked(int which, int save)
 {
     return gr_unlocked(match_unlocks >= 0, match_unlocks, which, save);
@@ -229,6 +245,7 @@ void mp_group_css_enter(GameModeState* state)
     }
     stars_from_lobby();
     send_unlocks();
+    send_tag();
     gmVsMelee_EnterCss(state, gmVsMelee_GetVsData(), VS_MELEE);
 }
 
@@ -406,6 +423,7 @@ void mp_group_sudden_exit(GameModeState* state, int results_state)
 
 static int match_auto;             /* the match was played with the host's handicap on Auto */
 static u8 match_hc[4];             /* each door's handicap in it (the lobby's, 0 = not known) */
+static int match_hc_mine;          /* this console's was its player's own (gr_match_hc_mine) */
 
 static GrResultsState results_st;  /* frames before "busy" goes to the host again; a press kept for the host's screen */
 static int prize_due;              /* this save earned a notice or trophy in the match: the prize screen follows */
@@ -569,8 +587,8 @@ void mp_group_results_exit(GameModeState* state, int css_state, int prize_state)
         kos[i] = end->player_standings[i].x20;
     }
     gr_results_stars(lobby.stars, lobby.valid, pkind, kos, stars);   /* the lobby's plus each Human's KOs */
-    if (gr_results_auto_hc(match_auto, gm_WasMatchCanceled(end->outcome), match_hc, pkind, me, host, auto_hc_rule, end,
-                           hc, &write))
+    if (gr_results_auto_hc(match_auto, gm_WasMatchCanceled(end->outcome), match_hc, pkind, me, match_hc_mine, host,
+                           auto_hc_rule, end, hc, &write))
     {
         for (i = 0; i < 4; i++) {
             if (write >> i & 1) {   /* this console's own Human door, and the host's CPUs */
@@ -899,7 +917,7 @@ void mp_group_match_begin(StartMeleeData* data, int local_index, const unsigned 
             mp_platform_log(line);
         }
         /* auto handicap after this match starts from the handicaps it is played with (the doors are frozen since the
-         * stage select, so every console holds the same) */
+         * stage was picked, so every console holds the same) */
         match_auto = lobby.rules.handicap == 1;
         for (i = 0; i < 4; i++) {
             match_hc[i] = lobby.door[i].handicap;
@@ -907,6 +925,22 @@ void mp_group_match_begin(StartMeleeData* data, int local_index, const unsigned 
     }
     /* this console's own tag keeps its real id (the shared block carries none) */
     data->players[local_index].nametag = gmVsMelee_GetVsData()->start.players[local_index].nametag;
+    if (lobby.door[local_index].kind == 0) {
+        /* Start can come right after another console opened this door, before its tag was back here. The remembered one,
+         * not the lobby's: that can be older, or none if this console has not opened its door yet. */
+        int tag = mp_name_tag_restore(1, data->players[local_index].nametag);
+        if (tag >= 0) {
+            data->players[local_index].nametag = (u8) tag;
+            logf_("Group: this console's tag %d was not on its door yet\n", tag, 0);
+        }
+        if (!(block[0x13F] & 1)) {
+            s8* saved = gmMainLib_8015CE44(local_index, data->players[local_index].nametag);
+            match_hc_mine = gr_match_hc_mine(mp_name_tag_index(lobby.door[local_index].tag),
+                                             data->players[local_index].nametag, match_hc[local_index],
+                                             saved != NULL ? *saved : 0);
+            logf_("Group: this console's handicap %d, its own %d\n", match_hc[local_index], match_hc_mine);
+        }
+    }
     if (mp_platform_group_test_value(1) > 0) {
         data->players[local_index].nametag = (u8) (mp_platform_group_test_value(1) - 1);   /* tests: test_nametag */
     }
