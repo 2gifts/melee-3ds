@@ -1,8 +1,8 @@
-# Floating-point determinism (Slippi experiment)
+# Floating-point determinism
 
 Slippi netplay against PC Slippi Dolphin needs the port's simulation to be
-bit-identical to the GameCube as Dolphin emulates it. This branch
-(`slippi-math`) makes the engine's floating point round like the console.
+bit-identical to the GameCube as Dolphin emulates it, so the engine's floating
+point rounds like the console. Group play needs the same between consoles.
 The reference is Melee Unlocked's source port (GPL-3.0-or-later), which builds
 the same decomp commit (039c4bf) with GCC and matches Slippi replays; its
 annotations are carried over where they apply to clang.

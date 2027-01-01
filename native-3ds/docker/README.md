@@ -70,6 +70,21 @@ docker/emu-test.sh pair --games 1 --end-frame 600
 docker/emu-test.sh net pc-pair
 ```
 
+Everything to check before a merge, in one command (GitHub does not run these):
+
+```sh
+docker/check.sh              # host tests, group play between PC consoles, Slippi's network: about 4 minutes
+docker/check.sh host         # only the host tests, under a minute
+docker/check.sh emulator     # build-dev, then group play and Slippi in the emulator
+docker/check.sh all          # both
+```
+
+Slippi's menus, code entry, chat and a match against a fake PC, with screenshots of each step in `slippi-ui/`:
+
+```sh
+docker/emu-test.sh run tools/slippi/ui/ui_test.py
+```
+
 Group play (Melee -> Group, local wireless lobbies; `port/3ds/group`, `tools/group`), in three tiers (details in
 `port/3ds/group/README.md`):
 
@@ -91,7 +106,7 @@ docker/emu-test.sh group --players 3 --games 2 --results-hold 3:2000     # nobod
 docker/emu-test.sh group --players 3 --games 2 --results-linger 2:2500   # Start waits for a console still on its results
 docker/emu-test.sh group --players 4 --games 2 --results-leave 3[:vanish] # a console leaves on the results screen
 docker/emu-test.sh group --players 3 --games 2 --stale-view 2    # a joiner's results start on a view from before the match
-docker/emu-test.sh group --lost host-left        # (or host-vanish) the joiner's Host/Join page shows why the session ended
+docker/emu-test.sh group --lost host-left        # (or host-vanish) the joiner's "Choose a game." shows why the session ended
 docker/emu-test.sh group --last-leaves           # the last joiner leaves: the host's session is not lost
 docker/emu-test.sh group --wireless-off          # "Please enable wireless and try again", and a retry fails the same way
 docker/emu-test.sh group --players 3 --games 2 --frames 900 --rejoin 3:200   # a console drops mid-match and comes back during it

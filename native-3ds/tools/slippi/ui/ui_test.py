@@ -9,8 +9,9 @@ which the menu helpers in tools/ expect), then:
 - captures each step.
 Never contacts mm.slippi.gg.
 
-    python tools/slippi/ui/ui_test.py [--steps css,keyboard,match] [--show]
-Screens: build/slippi-ui/<step>-top.png / -bottom.png
+    python tools/slippi/ui/ui_test.py [--games 2 --pick-kind 3] [--show]
+    docker/emu-test.sh run tools/slippi/ui/ui_test.py      # in Docker
+Screens: build/slippi-ui/<step>-top.png / -bottom.png ($MELEE_TEST_OUT/slippi-ui in Docker)
 """
 import argparse
 import os
@@ -27,11 +28,11 @@ TOOLS = HERE.parents[1]
 ROOT = TOOLS.parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(TOOLS))
-os.environ.setdefault('MP_TEST_ELF', str(ROOT / 'build/game-opt/melee.elf'))
+os.environ.setdefault('MP_TEST_ELF', os.environ.get('MELEE_ELF') or str(ROOT / 'build/game-opt/melee.elf'))
 import emu  # noqa: E402
-from net_test import USERS, fake_mm, start, write_profile  # noqa: E402
+from net_test import EXE, TOOLS as PC_TOOLS, USERS, fake_mm, start, write_profile  # noqa: E402
 
-OUT = ROOT / 'build/slippi-ui'
+OUT = Path(os.environ.get('MELEE_TEST_OUT') or ROOT / 'build') / 'slippi-ui'
 PORT = 24689
 KEYS = "1234567890QWERTYUIOPASDFGHJKL#ZXCVBNM"
 
@@ -43,6 +44,71 @@ def key_center(ch):
 
 
 OK_KEY = (239 + 37, 185 + 12)
+
+
+def keep_connection():
+    """One debugger connection for the whole test, with the console running: the helpers in tools/ connect, stop the
+    console and let it go for every access, which on Linux leaves it at about one frame a second (see Stub in
+    tools/group/emu_group.py). Their stop, continue and detach requests are answered here instead. Call this before
+    importing them."""
+    import gdb_probe
+    connect, send, read = socket.create_connection, gdb_probe.packet, gdb_probe.receive
+    replies = []
+    shared = []
+
+    class Shared:
+        def __init__(self, sock):
+            self.sock = sock
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, kind, *_):
+            replies.clear()
+            if kind and issubclass(kind, OSError):   # the next access connects again
+                self.sock.close()
+                shared.clear()
+
+        def __getattr__(self, name):
+            return getattr(self.sock, name)
+
+    def create_connection(address, *args, **kwargs):
+        if address != ('127.0.0.1', PORT):
+            return connect(address, *args, **kwargs)
+        if not shared:
+            end = time.monotonic() + 30
+            while True:
+                try:
+                    sock = connect(address, 5)
+                    break
+                except ConnectionRefusedError:
+                    if time.monotonic() > end:
+                        raise
+                    time.sleep(.1)
+            sock.settimeout(10)
+            send(sock, '?')      # connecting stops the console: this is its stop reply
+            read(sock)
+            send(sock, 'c')      # and it runs on from here
+            shared.append(Shared(sock))
+        return shared[0]
+
+    def packet(sock, text):
+        if text == '?':
+            replies.append('S05')
+        elif text == 'D':
+            replies.append('OK')
+        elif text != 'c':
+            send(sock, text)
+
+    def receive(sock):
+        if replies:
+            return replies.pop(0)
+        reply = read(sock)
+        if reply[:1] in ('E', 'T', 'S'):     # an error, or the console stopped by itself: start afresh
+            print('debugger said', reply, flush=True)
+            raise ConnectionError(f'debugger: {reply}')
+        return reply
+    socket.create_connection, gdb_probe.packet, gdb_probe.receive = create_connection, packet, receive
 
 
 def png(path, w, h, rows):
@@ -81,7 +147,7 @@ def save_bottom(src, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--dsx', default=str(ROOT / 'dist/3ds/melee/melee-development.3dsx'))
+    ap.add_argument('--dsx', default=os.environ.get('MELEE_DSX') or str(ROOT / 'dist/3ds/melee/melee-development.3dsx'))
     ap.add_argument('--show', action='store_true')
     ap.add_argument('--icon', type=int, default=None, help='CSS icon for our fighter (default Fox)')
     ap.add_argument('--no-peer', action='store_true', help='only the menus, no fake opponent')
@@ -110,10 +176,13 @@ def main():
         (sd / 'slippi' / 'user.json').unlink(missing_ok=True)
     # Slippi's menu files, made from this disc (tools/slippi/slippi_files.py).
     files = sd / 'slippi' / 'files'
-    if files.exists():
+    if files.is_symlink():      # Linux: emu.prepare links the built ones
+        if args.vanilla_menus:
+            files.unlink()
+    elif files.exists():
         shutil.rmtree(files)
-    if not args.vanilla_menus:
-        subprocess.run([sys.executable, str(HERE.parent / 'slippi_files.py'), str(emu.MASTER / 'user/sdmc/3ds/melee/files'),
+    if not args.vanilla_menus and not files.exists():
+        subprocess.run([sys.executable, str(HERE.parent / 'slippi_files.py'), str(sd / "files"),
                         str(files)], check=True, capture_output=True)
     (sd / 'game.log').unlink(missing_ok=True)
     if not args.no_peer:
@@ -125,10 +194,25 @@ def main():
                 break
         except OSError:
             time.sleep(.1)
+    if not emu.WINDOWS:
+        keep_connection()
     import select_test_stage as select
     import bottom_screen_test as bottom
     from gameplay_test import symbols, packet, receive
     from profile_switch import set_word
+
+    look = select.observe
+
+    def observe(control=None):
+        # The console may be running meanwhile and change scene halfway: look again, without pressing again.
+        for _ in range(20):
+            try:
+                return look(control)
+            except (ValueError, IndexError, struct.error, RuntimeError, ConnectionError):
+                control = None
+                time.sleep(.1)
+        return look(control)
+    select.observe = observe
 
     def patient(fn, *a, **k):
         # The stub can stall for seconds while the emulator loads a scene.
@@ -145,7 +229,8 @@ def main():
         return fn(*a, **k)
 
     def capture(name):
-        subprocess.run([sys.executable, str(TOOLS / 'capture_game.py')], check=True, capture_output=True)
+        import runpy
+        runpy.run_path(str(TOOLS / 'capture_game.py'))
         save_top(sd / 'engine-top.bgr', OUT / f'{name}-top.png')
         save_bottom(sd / 'engine-bottom.rgb565', OUT / f'{name}-bottom.png')
         print('captured', name, flush=True)
@@ -247,7 +332,7 @@ def main():
             # No checksums from the fake PC: it does not run the game, and a
             # desync now ends the match (as in Slippi).
             write_profile(peer_dir, 'b', USERS['a']['connectCode'], args, 2, ['send_checksum=0'])
-            procs['b'] = start([TOOLS / '../build/slippi-tools/slippi_fake_peer.exe', '--dir', peer_dir,
+            procs['b'] = start([PC_TOOLS / ('slippi_fake_peer' + EXE), '--dir', peer_dir,
                                 '--frames', 900, '--linger', 5, '--chat', '0x88', '--hold-ms', 25000,
                                 '--games', args.games, '--no-checksum'],
                                OUT / 'peer_b.log')

@@ -186,7 +186,7 @@ The native API in `port/3ds/slippi/slippi_net.h` is richer: info strings, stats,
 | `code_encoding` | `fullwidth` | `ascii` sends the code bytes as typed |
 | `send_checksum` | 1 | 0: pad header checksum 0/0 (PC never checks for desyncs) |
 | `net_thread`, `net_thread_core`, `net_thread_interval_us` | 1, -2, 2000 | Network thread |
-| `chat` | 0 | 1: keep received chat for `slippi_chat_poll`; 0: reply CHAT_DISABLED |
+| `chat` | 1 | 1: show received chat; 0: reply CHAT_DISABLED. The touch-screen settings change it. |
 | `auto_resend` | 1 | Re-send un-acked pads every 16.7 ms when the engine sends nothing |
 | `mm_retries` | -1 | Re-tickets after a failed P2P connect (-1 = forever) |
 | `log_packets` | 0 | Per-packet logging |
@@ -224,9 +224,10 @@ Fake MM (`fake_mm.py`):
 - port 1 / `isHost` goes to the first ticket (`--second-is-host` flips this);
 - `--error` and `--min-version` exercise the error paths.
 
-## Results (2026-10-02)
+## First results (2026-10-02, before Slippi 3.7.0)
 
-These runs predate Slippi 3.7.0 support (the old ENet service). All used dummy credentials and the fake server on 127.0.0.1. Logs are in `build/slippi-tests/`.
+These are kept as a record: they used the old ENet matchmaking service and 8-byte pads. For the current state, run the
+tests above (`docker/check.sh` runs `pc-pair` and `pc-client`). All used dummy credentials and the fake server on 127.0.0.1. Logs are in `build/slippi-tests/`.
 
 | Run | Setup | Outcome |
 |---|---|---|

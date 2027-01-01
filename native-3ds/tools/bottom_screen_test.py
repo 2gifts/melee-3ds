@@ -4,8 +4,6 @@ Touch injection is confined to the development build's native UI. Game
 objects, player state, stocks, damage and original code are never modified.
 """
 import json,socket,struct,subprocess,sys,time
-import numpy as np
-from PIL import Image
 from gameplay_test import ROOT,symbols,packet,receive
 from profile_switch import set_word
 import select_test_stage as select
@@ -28,6 +26,8 @@ def snapshot():
         finally:packet(sock,'c');packet(sock,'D');receive(sock)
 
 def capture(label):
+    import numpy as np
+    from PIL import Image
     subprocess.run([sys.executable,str(ROOT/'tools/capture_game.py')],check=True,capture_output=True)
     source=ROOT/'.toolchain/azahar/azahar-windows-msys2-2126.1/user/sdmc/3ds/melee'
     a=np.rot90(np.fromfile(source/'engine-bottom.rgb565',dtype='<u2').reshape(320,240)).astype(np.uint32)

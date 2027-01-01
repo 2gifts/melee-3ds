@@ -98,6 +98,11 @@ def local_clang():
     return str(found[-1]) if found else shutil.which("clang") or shutil.which("cc")
 
 
+def sanitizer_cc():
+    """A compiler for host tests built with -fsanitize. The pinned Linux clang has no sanitizer libraries."""
+    return local_clang() if os.name == "nt" else shutil.which("cc") or local_clang()
+
+
 def common_flags():
     return ["-std=gnu11", "-O2", "-g", "-Wall", "-Wextra",
             "-Wno-unused-variable", "-Wno-unknown-pragmas", "-fno-strict-aliasing",

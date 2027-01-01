@@ -7,7 +7,7 @@ the terrain's texture list (port/engine/stage_textures.c).
     python3 tools/test_texture_warm.py
 """
 import subprocess
-from build import ROOT,local_clang
+from build import ROOT,sanitizer_cc
 
 
 def main():
@@ -26,7 +26,7 @@ def main():
     (generated/'texture_warm_renderer.inc').write_text(decoder+cache+upload+texture,encoding='utf-8')
     for name,flags in (('address',['-fsanitize=address,undefined']),('thread',['-fsanitize=thread'])):
         exe=ROOT/f'build/texture-warm-tests-{name}.exe'
-        subprocess.run([local_clang(),'-std=gnu11','-O1','-g','-Wall','-Wextra','-Wno-format','-Wno-pointer-to-int-cast',
+        subprocess.run([sanitizer_cc(),'-std=gnu11','-O1','-g','-Wall','-Wextra','-Wno-format','-Wno-pointer-to-int-cast',
             '-Wno-unused-function','-Wno-misleading-indentation',*flags,'-I'+str(generated),'-I'+str(ROOT/'port/3ds'),
             str(ROOT/'tests/texture_warm_tests.c'),'-lpthread','-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)

@@ -7,7 +7,8 @@ Group play: Melee -> Group on the VS menu, a lobby of up to four nearby 3DS cons
 |---|---|
 | `group_session.c/.h` | The session: the localwireless module carrying the Melee lobby and lockstep matches; the backend of the engine's online bridge while a group is open; settings (`group.ini`) |
 | `group_lobby.c/.h` | The lobby rules, pure logic: four doors (Human / CPU / empty), who may edit which door, Start and the first stage pick, the results screen's ready bits, the stars, the wire format, and the match block |
-| `group_menu.c/.h` | Melee -> Solo / Group, the Host / Join page, "End the session?", the bottom-screen strip and toasts |
+| `group_menu.c/.h` | Melee -> Solo / Group, the "Choose a game." list (HOST and the games nearby), "End the session?", the bottom-screen strip and toasts |
+| `group_top_list.c` | What that list shows on the top screen: its rows, Mii heads, stock icons and badges (drawn by `port/engine/group/game_list.c`) |
 
 Around it:
 - `port/3ds/net_select.c` hands the engine's online bridge (`slippi_net_bridge.h`) to this backend while a group
@@ -25,7 +26,7 @@ Around it:
   the middle of the group: that one waits until the console leaves the lobby.
 - While a session is open (browsing, the lobby, a match, its results), HOME and sleep are off (`group_system_frame`,
   called each frame from `port/3ds/game.c`); a refused HOME press shows "HOME IS UNAVAILABLE DURING WIRELESS PLAY" on
-  the bottom screen for 2 s. A lost session reopens the Host / Join page with its reason (the host left, stopped
+  the bottom screen for 2 s. A lost session reopens "Choose a game." with its reason (the host left, stopped
   responding, ...).
 - A door in use on one console (its slider, name tag list, name entry or held token) cannot be switched between Human,
   CPU and closed from another (the busy command carries a door mask; the lobby's `in_use`), and each door edit carries
@@ -44,7 +45,7 @@ character select doors (shown by default; the bottom-screen strip shows names an
 
 ## Tests
 
-Three tiers, fastest first. Run them in that order: a failure in an earlier one makes the later ones meaningless.
+`docker/check.sh` runs these with the rest of the port's tests. Three tiers, fastest first. Run them in that order: a failure in an earlier one makes the later ones meaningless.
 
 1. **Host C, seconds:** `python3 tools/test_group.py`. Every pure rule, built with AddressSanitizer and
    UndefinedBehaviorSanitizer by the system compiler: the character select (`port/engine/group/css_rules.c`:
@@ -52,7 +53,7 @@ Three tiers, fastest first. Run them in that order: a failure in an earlier one 
    with the lobby, auto handicap, the host's rules, the stars, Start and Back), the stage select (`sss_rules.c`: who
    moves the cursor and who follows it, Random from a joiner, a pick shown, locked or unknown here, Back, a lost
    session), the results screen (`results_rules.c`: presses kept and replayed, ready, stars, auto handicap, names),
-   Melee -> Solo / Group (`group_menu.c` over a fake session: the pages, Host, Join, a full game, "End the session?",
+   Melee -> Solo / Group (`group_menu.c` over a fake session: the list, Host, Join, a full game, "End the session?",
    a lost session's
    note, HOME and sleep, the toasts), the lobby the host keeps (`group_lobby.c`) and vanilla's auto handicap rule (from
    the decomp's `gm_1601.c`, when it is there). The tests are `tests/group_*_tests.c` and

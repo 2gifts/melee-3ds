@@ -133,7 +133,7 @@ The method for each kind of code:
 
 ## Oracle results
 
-Before = commit 3d18c2c (no codes), after = this branch. "Structural" means pre-frame seed and action, and post-frame action, stocks and percent. Positions drift by ULPs until the float work lands.
+Before = commit 3d18c2c (no codes), after = with the codes. "Structural" means pre-frame seed and action, and post-frame action, stocks and percent. Positions drift by ULPs until the float work lands.
 
 | Replay | Stage | Players | Frames | Before: first structural divergence (bit-exact records) | After |
 |---|---|---|---|---|---|
