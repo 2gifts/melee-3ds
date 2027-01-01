@@ -289,21 +289,23 @@ Remaining mismatches (`--all`), by area:
 
 ## 9. Particles and skipped draws
 
-Slippi sets the random seed at the start of every frame, and so does the port (`sync_rng_proc`, `online.c`). That only keeps
-consoles in step while they take the same random numbers, in the same order, for the rest of the frame.
+Two consoles can take different random numbers for their particles, and that is harmless. Drawing sorts each particle list
+(`particleSort`, `psdisp.c`), and the next frame's particles run in that order. The GameCube draws every frame, but the 3DS
+skips draws when it is behind, so the order, and how many random numbers a frame takes, can differ between consoles.
 
-Particles did not. Drawing sorts each particle list (`particleSort`, `psdisp.c`) and leaves it sorted, and the next frame's
-particles run in that order. The GameCube draws every frame. The 3DS skips draws when it is behind, so two consoles could
-run the same particles in different orders. Each particle then got other random numbers, and the number of them taken in a
-frame differed until those particles were gone.
+It does not reach the game:
 
-`mp_particles_sort` (`tools/slippi_edits/determinism.py`) now sorts the lists after every simulated frame, drawn or not, in
-every mode. That is the GameCube's order, and the sort of a frame that is drawn changes nothing.
+- The seed is set again at the start of every frame (`sync_rng_proc`, `online.c`), before anything in the game rolls.
+- Particles run at process priority 15. Fighters, items and the stage roll before that. What runs later and can roll only
+  changes looks: effects and the HUD.
+- The code between the end of a frame and the next seed does not roll for the game. The random pick among tied losers when
+  a match ends (`gm_80168710`) is made by the group's host and sent to everyone.
 
-- **Seen as:** only the seed differed between two consoles' records, never a position or a percent. Fighters and items do
-  nearly all their work before the particles in a frame, and the next frame sets the seed again.
-- **Test:** `tools/test_particle_order.py`. In the emulator, with one of two consoles slowed down, every random number and
-  its caller matched on both.
+So the seed in a console's *post-frame* records can differ, and `online_pair_test.py` ignores it there. The seed in the
+*pre-frame* records must match.
+
+Do not sort the lists outside a draw: only `efLib_Init` clears them, and scenes that do not call it (the character select)
+are left with pointers into the last match's memory.
 
 ## 10. Open risks
 
