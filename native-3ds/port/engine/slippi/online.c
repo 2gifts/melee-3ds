@@ -33,6 +33,7 @@
 #include <sysdolphin/baselib/random.h>
 #include <group_bridge.h>
 #include <group_engine.h>
+#include <frame_phase.h>
 #include <slippi_engine.h>
 #include <slippi_net_bridge.h>
 #include <slippi_rules.h>
@@ -348,6 +349,7 @@ int mp_slippi_online_pad_renew(PADStatus* stat)
 }
 
 void mp_platform_idle(void);
+unsigned mp_platform_frame_phase(unsigned phase);
 
 /* Automated tests (test_inputs=SEED): a deterministic pad per frame in place
  * of the 3DS controls, held a few frames like a person would, never Start;
@@ -418,6 +420,7 @@ static void exchange_pads(int frame)
     PADStatus* source;
     u8 remote[64];            /* group play's answer is 4 pads, the CPU mask and the console count (group_bridge.h) */
     int i, result, waited = 0;
+    unsigned phase = MP_PHASE_STEP;
 
     if (p->qcount == 0 || p->queue == NULL) {
         if (on.no_sample_bodies++ < 8) {
@@ -469,11 +472,15 @@ static void exchange_pads(int frame)
         }
         if (waited++ == 0) {
             on.waits++;
+            phase = mp_platform_frame_phase(MP_PHASE_PEER);   /* not a slow console (frame_work.h) */
         }
         if ((waited & 15) == 0) {
             mp_platform_slippi_wait_poll();
         }
         mp_platform_idle();   /* about 1 ms */
+    }
+    if (waited > 0) {
+        mp_platform_frame_phase(phase);
     }
     on.wait_ms += (unsigned) waited;
     if ((unsigned) waited > on.longest_wait_ms) {

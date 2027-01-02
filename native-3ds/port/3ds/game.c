@@ -86,6 +86,7 @@ void mp_native_slippi_wait_poll(void){
 }
 void mp_native_log(const char*);
 #include "frame_rate.h"
+#include "../include/gx_sleeper.h"
 static void flush_log(void);
 void mp_native_panic(const char*) __attribute__((noreturn));
 /* tests: the bottom screen as displayed (its framebuffer, which also holds anything printed to the libctru console
@@ -186,7 +187,7 @@ void mp_native_frame_render(void)
             u64 worker_wait=0,worker_busy=0;
 #endif
             static u64 wall0,idle0,fifo0,empty0,worker_wait0,worker_busy0,gpu0;
-            u64 wall=svcGetSystemTick(),idle=mp_native_idle_ticks,fifo=mp_gx_sleep_ticks[0],empty=mp_gx_sleep_ticks[1],gpu=mp_gpu_busy_ticks;
+            u64 wall=svcGetSystemTick(),idle=mp_native_idle_ticks,fifo=mp_gx_sleep_ticks[MP_GX_ENGINE],empty=mp_gx_sleep_ticks[MP_GX_TRANSLATOR],gpu=mp_gpu_busy_ticks;
             if(wall0){
                 double scale=1000.0/SYSCLOCK_ARM11/60,span=(wall-wall0)*scale;
                 /* renderer=0 when it runs inline in the translator. */
@@ -198,6 +199,19 @@ void mp_native_frame_render(void)
             }
             wall0=wall;idle0=idle;fifo0=fifo;empty0=empty;worker_wait0=worker_wait;worker_busy0=worker_busy;gpu0=gpu;
         }
+    }
+    {   /* This frame's share of the work (frame_work.h). On the engine thread
+         * (no translator) the engine's own time already has it. */
+        extern u64 mp_gx_sleep_ticks[2];extern u32 mp_gpu_frames_us;
+        const unsigned us=SYSCLOCK_ARM11/1000000;
+        u64 waits=mp_gx_sleep_ticks[MP_GX_TRANSLATOR],gpu_waits=mp_gpu_total_wait_ticks;
+#ifdef MP_RENDER_WORKER
+        extern u64 mp_render_worker_wait_ticks;
+        /* If the worker runs, it is the one to wait for the GPU. */
+        if(mp_render_worker_wait_ticks)gpu_waits=mp_render_worker_wait_ticks;
+#endif
+        waits+=gpu_waits;
+        frame_work_rendered(&rate_work,mp_gx_translator_active?(u32)((svcGetSystemTick()-waits)/us):0,mp_gpu_frames_us,mp_gx_translator_active?(u32)(gpu_waits/us):0);
     }
 #ifdef MP_RENDER_WORKER
     mp_render_worker_report(render_frames);

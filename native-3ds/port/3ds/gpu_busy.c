@@ -21,6 +21,11 @@ Result __wrap_gspSubmitGxCommand(const u32 gxCommand[0x8]){
     LightLock_Unlock(&lock);
     return __real_gspSubmitGxCommand(gxCommand);
 }
+/* The total in us (wraps), from any thread. */
+u32 mp_gpu_busy_us(void){
+    LightLock_Lock(&lock);u64 ticks=mp_gpu_busy_ticks;LightLock_Unlock(&lock);
+    return(u32)(ticks/(SYSCLOCK_ARM11/1000000));
+}
 void __wrap_gxCmdQueueInterrupt(GSPGPU_Event irq){
     /* The same events libctru's queue treats as command completions. */
     if(irq!=GSPGPU_EVENT_PSC1&&irq!=GSPGPU_EVENT_VBlank0&&irq!=GSPGPU_EVENT_VBlank1){

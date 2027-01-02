@@ -65,6 +65,7 @@ enum { DRAW_LEVELS = sizeof(draw_limits) / sizeof(draw_limits[0]) };
 /* One step slower when LATE_FRAMES of the last 32 frames were late, one step
  * faster after ON_TIME_FRAMES without a late one. The fastest rate waits for
  * longer, or a match that can only just not keep it would go back and forth.
+ * Late means too slow: waiting for another console does not count.
  * Fewer draws also bring one step after ON_TIME_FRAMES; more count at once. */
 enum { LATE_FRAMES = 4, ON_TIME_FRAMES = 60, ON_TIME_FRAMES_TOP = 300 };
 
@@ -81,9 +82,8 @@ typedef struct StadiumScreenLoad {
 } StadiumScreenLoad;
 
 extern void mp_gx_copy_mode(u32 mode);
-extern unsigned mp_platform_vblank_count(void);
-extern unsigned mp_platform_frame_interval(void);
 extern unsigned mp_platform_frame_draws(void);
+extern unsigned mp_platform_frame_slow(void);
 extern int mp_performance_match_paused(void);
 extern float mp_display_stereo_margin(void);
 
@@ -92,8 +92,6 @@ static int since;    /* drawn frames since that picture */
 static int text_new;   /* frames that still redraw the text at once */
 static int text_since; /* drawn frames since the text was redrawn */
 static StadiumScreenLoad load;
-static unsigned last_retrace;
-static int timed; /* last_retrace is the previous drawn frame's */
 static int pause_captured; /* this pause has its picture */
 
 typedef struct StadiumScreenView {
@@ -107,18 +105,16 @@ static int move_camera; /* this frame is to be drawn from step_view */
 static StadiumScreenView pause_view;
 static HSD_CObj* moved_camera; /* drawn from step_view, to be put back */
 
-/* Account for one drawn frame that took RETRACES screen refreshes and was
- * meant to take TARGET, with DRAWS in the frame before it. Returns how many
- * drawn frames a picture should last.
+/* Account for one drawn frame. LATE: the frame before it was, because of its
+ * own work; DRAWS: how many it had. Returns how many drawn frames a picture
+ * should last.
  *
  * Late frames are the last resort. The draws tell what a frame costs before
  * it is late. The load of a transformation comes in bursts (loading, then two
  * terrains at once), so that slows the pictures from its start to its end. */
-static int picture_interval(StadiumScreenLoad* load, unsigned retraces,
-                            unsigned target, unsigned draws,
+static int picture_interval(StadiumScreenLoad* load, int late, unsigned draws,
                             int transforming)
 {
-    int late = retraces > target;
     int level = 0;
     while (level < DRAW_LEVELS && draws >= draw_limits[level]) {
         level++;
@@ -211,12 +207,17 @@ void mp_stadium_screen_camera(HSD_CObj* camera)
     }
 }
 
+/* A match begins: what slowed the last one is over. */
+void mp_stadium_screen_begin(void)
+{
+    memset(&load, 0, sizeof(load));
+}
+
 /* The big screen changes mode. */
 void mp_stadium_screen_change(void)
 {
     captured = 0;
     text_new = TEXT_FIRST;
-    timed = 0; /* the frames in between were not counted */
 }
 
 int mp_stadium_screen_captured(void)
@@ -269,17 +270,12 @@ void mp_stadium_screen_image(HSD_ImageDesc* image, int width, int height)
 void mp_stadium_screen_capture(HSD_ImageDesc* image, int x, int y, int width,
                                int height, int transforming)
 {
-    unsigned retrace = mp_platform_vblank_count();
-    unsigned target = mp_platform_frame_interval();
     if (mp_performance_match_paused()) {
         pause_captured = 1;
-        timed = 0; /* the pause is not a late frame */
     } else {
         int interval =
-            picture_interval(&load, timed ? retrace - last_retrace : target,
-                             target, mp_platform_frame_draws(), transforming);
-        last_retrace = retrace;
-        timed = 1;
+            picture_interval(&load, mp_platform_frame_slow(),
+                             mp_platform_frame_draws(), transforming);
         if (captured && ++since < interval) {
             return;
         }

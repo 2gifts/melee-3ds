@@ -115,6 +115,7 @@ unsigned stereo_reuse_check_ticks,stereo_reuse_checks;
 #endif
 static u64 gpu_wait_ticks;
 u64 mp_gpu_total_wait_ticks;
+u32 mp_gpu_frames_us; /* GPU work of all frames before the current one (wraps) */
 static double gpu_draw_ms;
 static unsigned gpu_queue_samples,gpu_queue_pending;
 #ifdef MP_SMOKE_TEST
@@ -1172,6 +1173,8 @@ static void renderer_begin(void)
 #else
     MP_AUDIO_TRACE(2,C3D_FrameBegin(0));
 #endif
+    /* The GPU has finished everything up to here: whole frames (frame_work.h). */
+    {extern u32 mp_gpu_busy_us(void);mp_gpu_frames_us=mp_gpu_busy_us();}
     frame_active=1;++frame_number;
 #ifdef MP_GPU_PROBE
     gpu_probe_frame_begin();

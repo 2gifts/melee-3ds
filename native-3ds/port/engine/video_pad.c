@@ -1,6 +1,7 @@
 #include <dolphin/vi.h>
 #include <dolphin/pad.h>
 #include "native.h"
+#include "../include/frame_phase.h"
 static VIRetraceCallback pre,post;static u32 retraces,pad_spec=5;static GXRenderModeObj mode;static void*framebuffer;static BOOL black;
 extern void mp_engine_poll(void);
 static u32 last_retrace;static int vi_initialized;
@@ -38,7 +39,15 @@ VIRetraceCallback VISetPostRetraceCallback(VIRetraceCallback cb){VIRetraceCallba
 void VIWaitForRetrace(void){
     extern void mp_platform_idle(void);extern u32 mp_gx_fifo_state[];
     u32 before=retraces,site=mp_gx_fifo_state[9];if(!site)mp_gx_fifo_state[9]=4; /* stall report: retrace wait */
-    while(retraces==before){mp_engine_poll();mp_platform_idle();}
+    /* Spare time, unless a recorded frame is still being rendered: then the
+     * renderer is behind, and that is why there is no free frame buffer. */
+    unsigned phase=mp_platform_frame_phase(MP_PHASE_SPARE);
+    while(retraces==before){
+        int behind=__atomic_load_n(&mp_gx_fifo_state[7],__ATOMIC_ACQUIRE)!=mp_gx_fifo_state[6]; /* frames done, recorded */
+        mp_platform_frame_phase(behind?MP_PHASE_RENDERER:MP_PHASE_SPARE);
+        mp_engine_poll();mp_platform_idle();
+    }
+    mp_platform_frame_phase(phase);
     mp_gx_fifo_state[9]=site;
 }
 u32 VIGetRetraceCount(void){return retraces;}u32 VIGetTvFormat(void){return 0;}u32 VIGetDTVStatus(void){return 0;}
