@@ -23,6 +23,7 @@ static void set_disk(const char *text, size_t size)
         remove(CONFIG_PATH);
     }
 }
+int mp_native_card_idle(void) { return 1; }
 void mp_native_card_sync(void)
 {
     if (queued) set_disk(queued, queued_size);

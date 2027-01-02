@@ -52,6 +52,8 @@ osSharedConfig_s shared_config;
 const short slippi_ui_key_rects[SLIPPI_KEYS][4];
 void mp_native_log(const char *text) { (void) text; }
 void mp_native_card_sync(void) {}
+static int sd_busy; /* the SD writer still has a save */
+int mp_native_card_idle(void) { return !sd_busy; }
 int mp_native_file_write_async(const char *p, const void *s, unsigned n) { (void) p; (void) s; (void) n; return 0; }
 void *mp_native_slippi_file_load(const char *p) { (void) p; return NULL; }
 unsigned mp_native_slippi_file_size(void) { return 0; }
@@ -167,9 +169,64 @@ static void confirm_offline(void)
     expect(""); /* no connection was opened */
 }
 
+/* A lock-in waits for the last match's save: this console looks locked in, the
+ * opponent hears nothing, and no match starts, until it is on the SD card. */
+enum { READY = 1, SAVING = 2 };
+static void after_match(int won)
+{
+    go_online();
+    slippi_ui_event(SLIPPI_UI_EV_MATCH, 0);
+    slippi_ui_event(SLIPPI_UI_EV_RESULT, won);
+    slippi_ui_event(SLIPPI_UI_EV_CSS_ENTER, 0);
+    remote_ready = 1;
+    picked = -2;
+}
+static void held(int packed, int trigger)
+{
+    int flags = slippi_ui_css(packed, trigger, 0);
+    assert((flags & SLIPPI_UI_LOCKED) && !(flags & SLIPPI_UI_START) && picked == -2);
+}
+static void gone(void) { stop(SLIPPI_PHASE_IDLE); frames(1); remote_ready = calls[0] = 0; }
+static void lock_in_waits_for_the_save(void)
+{
+    /* nothing being saved: sent at once */
+    after_match(1);
+    assert(slippi_ui_css(READY, GC_START, 0) & SLIPPI_UI_START);
+    assert(picked == -1);
+    gone();
+    /* the winner, with the save first in the engine, then with the SD writer */
+    after_match(1);
+    held(READY | SAVING, GC_START);
+    held(READY | SAVING, GC_START);   /* pressing again changes nothing */
+    sd_busy = 1;
+    held(READY, 0);
+    sd_busy = 0;
+    assert((slippi_ui_css(READY, 0, 0) & SLIPPI_UI_START) && picked == -1);
+    gone();
+    /* the loser, back from the stage select */
+    after_match(0);
+    assert(slippi_ui_css(READY, GC_START, 0) & SLIPPI_UI_SSS);
+    slippi_ui_event(SLIPPI_UI_EV_STAGE, 0x1F);
+    slippi_ui_event(SLIPPI_UI_EV_CSS_ENTER, 0);
+    sd_busy = 1;
+    held(READY, 0);
+    sd_busy = 0;
+    assert((slippi_ui_css(READY, 0, 0) & SLIPPI_UI_START) && picked == 0x1F);
+    gone();
+    /* disconnected while held: the lock-in is gone, never sent later */
+    after_match(1);
+    held(READY | SAVING, GC_START);
+    status = 5;
+    assert(!(slippi_ui_css(READY | SAVING, 0, 0) & SLIPPI_UI_LOCKED));
+    assert(!(slippi_ui_css(READY, 0, 0) & (SLIPPI_UI_LOCKED | SLIPPI_UI_START)) && picked == -2);
+    assert(held_frames == 0);
+    gone();
+}
+
 int main(void)
 {
     int page;
+    lock_in_waits_for_the_save();
     /* Offline, and online with no connection: the console sleeps as usual. */
     lid_open = 0; frames(5); expect("");
     slippi_ui_event(SLIPPI_UI_EV_CSS_ENTER, 0);

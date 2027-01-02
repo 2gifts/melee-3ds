@@ -211,6 +211,12 @@ void mp_card_pump(void) {
     }
 }
 
+/* Has every save been handed to the SD writer? One that failed there does not
+ * count as waiting: nothing would try it again. */
+int mp_card_idle(void) {
+    return pending_head == pending_tail && !last_access;
+}
+
 /* Persist pending writes now and wait for them (the app is exiting). */
 void mp_card_flush(void) {
     last_access = 0;

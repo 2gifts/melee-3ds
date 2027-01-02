@@ -11,27 +11,40 @@
  * port/3ds/slippi/slippi_ui.c. Each CSS frame this hands it the local choice
  * and the port's buttons and gets back what to do.
  * Entered from 1P -> Online Play (tools/slippi_edits/online_ui.py).
+ *
+ * Each match counts towards this save's unlocks (slippi_unlocks.h) and is saved
+ * before the CSS returns; what it earned (a new challenger, notices, trophies)
+ * is shown on leaving the CSS, as in group play: a match never waits for it.
  */
+#include <stdio.h>
 #include <string.h>
 #include <melee/gm/gm_1601.h>
+#include <melee/gm/gm_16F1.h>
 #include <melee/gm/gm_1A3F.h>
 #include <melee/gm/gm_1B03.h>
+#include <melee/gm/gmmain_lib.h>
+#include <melee/gm/gmvs.h>
 #include <melee/gm/gmvsmelee.h>
 #include <melee/gm/types.h>
 #include <melee/if/if_2FD9.h>
+#include <melee/lb/inlines.h>
 #include <melee/lb/lbaudio_ax.h>
 #include <melee/lb/lbarchive.h>
 #include <melee/lb/lbdvd.h>
 #include <melee/lb/types.h>
 #include <melee/mn/types.h>
+#include <sysdolphin/baselib/initialize.h>
 #include <sysdolphin/baselib/sislib.h>
 #include <group_bridge.h>
 #include <group_engine.h>
 #include <menu_dialog.h>
 #include <slippi_engine.h>
 #include <slippi_net_bridge.h>
+#include <slippi_unlocks.h>
 
 int mp_dvd_pending(void);   /* dvd.c */
+int mp_card_idle(void);     /* card.c */
+void mp_platform_log(const char* text);
 
 enum { ST_CSS, ST_SSS, ST_VS, ST_SPLASH, ST_SUDDEN, ST_RESULTS, ST_PRIZE };
 
@@ -191,6 +204,117 @@ static void css_enter(GameModeState* state)
     mp_platform_slippi_ahead_shared();
 }
 
+/* ---- unlocks ---- */
+
+/* This console's part in the last match, for a challenger fight on leaving. */
+static int last_played;
+static u8 last_ckind, last_color;
+
+static void logf_(const char* fmt, int a, int b, int c)
+{
+    char line[160];
+    snprintf(line, sizeof line, fmt, a, b, c);
+    mp_platform_log(line);
+}
+
+/* After every match, before the CSS: count it in the save and have it written.
+ * Not vanilla's VS functions: both players are Human to them, so they would
+ * count the opponent, and they add to the VS. totals. */
+static void count_match(MatchEnd* end, int local)
+{
+    const MatchPlayerData* me = &end->player_standings[local];
+    struct gmm_retval_ED98* fighters = gmMainLib_8015ED98();
+    struct gmm_retval_EDB0* stages = gmMainLib_8015EDB0();
+    struct gmm_retval_EDBC* trophies = gmMainLib_8015EDBC();
+    struct gmm_x1868_1A8_t* score_display = gmMainLib_8015EDC8();
+    u8 selkind = gm_CKindToSelKind(me->ckind);
+    SlippiUnlockMatch match;
+    SlippiUnlockCounters c;
+    int finished, i;
+
+    match.outcome = end->outcome;
+    match.seconds = end->frame_count / GM_FPS;
+    match.kos = me->x20;
+    match.distance = me->x50;
+    c.fighter_matches = fighters->x0;
+    c.mewtwo_seconds = fighters->x4;
+    c.stage_matches = stages->x0;
+    c.trophy_matches = trophies->x0;
+    c.trophy_kos = trophies->xC;
+    c.distance = trophies->x10;
+    c.fighter_uses = trophies->x18[selkind];
+    c.score_display_kos = score_display->x0;
+    finished = slippi_unlock_count(&c, &match);
+    fighters->x0 = c.fighter_matches;
+    fighters->x4 = c.mewtwo_seconds;
+    stages->x0 = c.stage_matches;
+    trophies->x0 = c.trophy_matches;
+    trophies->xC = c.trophy_kos;
+    trophies->x10 = c.distance;
+    trophies->x18[selkind] = c.fighter_uses;
+    score_display->x0 = c.score_display_kos;
+
+    /* as the modes for one player do */
+    gm_80162968(match.seconds);
+    gm_8016247C(me->xE);   /* coins */
+    if (finished) {
+        gmMainLib_8015D00C(selkind);
+        if (fn_801701B8() == 0) {   /* the game worked out the bonuses */
+            for (i = 0; i < (int) sizeof end->x44C[local].x0; i++) {
+                if (end->x44C[local].x0[i] != 0) {
+                    fn_8016F140(i);
+                }
+            }
+        }
+    }
+    last_played = 1;
+    last_ckind = me->ckind;
+    last_color = me->x3;
+    logf_("Slippi online: counted for unlocks: outcome %d, %d s, %d KOs\n", match.outcome, match.seconds, match.kos);
+    logf_("Slippi online: this save: %d matches, %d s towards Mewtwo, %d KOs\n", c.fighter_matches, c.mewtwo_seconds,
+          c.trophy_kos);
+    logf_("Slippi online: saving (%d KB of the heap free)\n", (int) (OSCheckHeap(HSD_GetHeap()) / 1024), 0, 0);
+    lbCardGame_SetupArchive();   /* done before the CSS loads (gm_801A4014); the SD card follows (slippi_ui.c) */
+}
+
+/* On leaving the CSS: vanilla's checks after a VS match (gmVsMelee_ExitResults),
+ * and the mode that comes next: the challenger's fight, which shows the
+ * notices and trophies itself, those alone, or the menus. */
+static void leave(void)
+{
+    static MatchEnd none;   /* gm_80173DE4 adds a match's distance; ours is counted already */
+    u16 stage;
+    u8 ck;
+    if (last_played) {
+        last_played = 0;
+        ck = gm_80172DD4(gmMainLib_8015ED98()->x0);
+        if (ck == ChKind_None) {
+            ck = gm_80172D78();
+        }
+        if (ck == ChKind_None) {
+            ck = gm_80172E74();
+        }
+        while ((stage = gm_80172F00(gmMainLib_8015EDB0()->x0)) != 328) {
+            logf_("Slippi online: stage %d unlocked\n", stage, 0, 0);
+            gm_80164504(stage);
+        }
+        gm_80173DE4(&none);
+        gm_80172898(1);
+        gm_80173EEC();
+        if (ck != ChKind_None) {
+            logf_("Slippi online: a new challenger approaches (fighter %d)\n", ck, 0, 0);
+            gm_InitChallengerData(last_ckind, last_color, 0, 0x78, ck, GM_MENU);
+            gm_ChangeGameModeAfterCurrentScene(GM_CHALLENGER_APPROACH);
+            return;
+        }
+        if (gm_80173754(GM_MENU, 0)) {
+            logf_("Slippi online: notices or trophies to show\n", 0, 0, 0);
+            return;
+        }
+    }
+    gm_ChangeGameModeAfterCurrentScene(GM_MENU);
+}
+
 static void css_exit(GameModeState* state)
 {
     CSSData* css = gm_GetGameModeStateExitData(state);
@@ -206,7 +330,7 @@ static void css_exit(GameModeState* state)
         mp_platform_slippi_ahead_end();
         css_quiet = 0;
         mp_slippi_css_sheik(0);   /* the vanilla CSS keeps Zelda */
-        gm_ChangeGameModeAfterCurrentScene(GM_MENU);
+        leave();
         return;
     }
     gm_801B0730(css, &ckind, NULL, &color, NULL, NULL);
@@ -311,7 +435,7 @@ static void css_text_frame(void)
  * the CSS runs normally. Returns 1 to leave the CSS (match or stage pick). */
 int mp_slippi_css_frame(int ready, PlayerInitData* local, PlayerInitData* remote, u32 trigger, u32 held)
 {
-    int packed = (ready ? 1 : 0) | ((u8) local->ckind << 8) | ((u8) local->color << 16);
+    int packed = (ready ? 1 : 0) | (mp_card_idle() ? 0 : 2) | ((u8) local->ckind << 8) | ((u8) local->color << 16);
     int flags = mp_platform_slippi_ui_css(packed, (int) trigger, (int) held);
     int opponent = mp_platform_slippi_ui_remote();
     play_sfx(flags);
@@ -428,6 +552,7 @@ static void vs_exit(GameModeState* state)
         won = 0;   /* UI tests: take the loser's path (stage pick) */
     }
     mp_platform_slippi_ui_event(4 /* RESULT */, won);
+    count_match(end, local);
     css_quiet = 0;   /* after a game the announcer plays, as in VS mode */
     gm_SetNextGameModeStateId(ST_CSS);
 }

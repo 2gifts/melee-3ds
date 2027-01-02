@@ -69,7 +69,7 @@ const SlippiUiView* slippi_ui_view(void);
 extern const char slippi_ui_keys[SLIPPI_KEYS + 1];
 
 /* Engine (through the bridge). */
-int slippi_ui_css(int packed, int trigger, int held);   /* packed = ready | ckind << 8 | color << 16 */
+int slippi_ui_css(int packed, int trigger, int held);   /* packed = ready | saving << 1 | ckind << 8 | color << 16 */
 void slippi_ui_event(int event, int arg);
 /* The menus: Online Play is hidden without an account (or Slippi's menu
  * files). A damaged user.json still counts as an account: the character select

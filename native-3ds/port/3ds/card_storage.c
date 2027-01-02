@@ -242,6 +242,16 @@ void mp_native_card_sync(void) {
     }
 }
 
+/* Is there nothing left to write? Never waits. */
+int mp_native_card_idle(void) {
+    if (!writer)
+        return 1;
+    LightLock_Lock(&job_lock);
+    int idle = job_head == job_tail && !writer_busy;
+    LightLock_Unlock(&job_lock);
+    return idle;
+}
+
 int mp_native_card_write(const char* name, const void* src, unsigned size) {
     if (!safe_name(name))
         return -1;

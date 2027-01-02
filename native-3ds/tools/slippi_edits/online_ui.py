@@ -224,11 +224,14 @@ FIXES = {
          '    mp_slippi_hud_init();\n', 1),
     ],
     'melee/gm/gmmenumode.c': [
-        ('#include "gm_1A3F.h"\n', DECL + '#include "gm_1A3F.h"\n', 1),
+        ('#include "gm_1A3F.h"\n', DECL + '#include "gm_16F1.h"\n#include "gm_1A3F.h"\n', 1),
         ('    previous_mode = gm_GetPreviousGameMode();\n',
          '    previous_mode = gm_GetPreviousGameMode();\n'
          '    mp_slippi_menu_prepare();\n'
-         '    if (previous_mode == GM_HANYU_CSS) {\n'
+         '    /* also after the challenger or the notices that leaving it may start */\n'
+         '    if (previous_mode == GM_HANYU_CSS ||\n'
+         '        (previous_mode == GM_CHALLENGER_APPROACH && gm_801737D8() == GM_HANYU_CSS))\n'
+         '    {\n'
          '        data->menu_kind = mp_platform_slippi_menu_files() ? 8 : MENU_KIND_1P;\n'
          '        data->hovered_selection = mp_platform_slippi_menu_files() ? 2 : SEL_1P_2;\n'
          '        return;\n'

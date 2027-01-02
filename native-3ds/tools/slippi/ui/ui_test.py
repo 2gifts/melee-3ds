@@ -11,6 +11,8 @@ Never contacts mm.slippi.gg.
 
     python tools/slippi/ui/ui_test.py [--games 2 --pick-kind 3] [--show]
     docker/emu-test.sh run tools/slippi/ui/ui_test.py      # in Docker
+    MELEE_BUILD_ARGS="--profile fresh" docker/emu-test.sh build-dev     # then, for what Direct unlocks:
+    docker/emu-test.sh run tools/slippi/ui/ui_test.py --unlocks match   # or quit, or none
 Screens: build/slippi-ui/<step>-top.png / -bottom.png ($MELEE_TEST_OUT/slippi-ui in Docker)
 """
 import argparse
@@ -28,6 +30,10 @@ TOOLS = HERE.parents[1]
 ROOT = TOOLS.parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(TOOLS))
+if '--unlocks' in sys.argv:     # the fresh save's build: in the other everything is unlocked already
+    for name, default in (('MELEE_DSX', 'dist/3ds/melee/melee-development.3dsx'), ('MELEE_ELF', 'build/game-opt/melee.elf')):
+        os.environ[name] = (os.environ.get(name) or str(ROOT / default)).replace(
+            'melee-development', 'melee-fresh-development').replace('game-opt/', 'game-opt-fresh/')
 os.environ.setdefault('MP_TEST_ELF', os.environ.get('MELEE_ELF') or str(ROOT / 'build/game-opt/melee.elf'))
 import emu  # noqa: E402
 from net_test import EXE, TOOLS as PC_TOOLS, USERS, fake_mm, start, write_profile  # noqa: E402
@@ -159,6 +165,9 @@ def main():
     ap.add_argument('--buttons', action='store_true', help='type the code with the buttons, not touch')
     ap.add_argument('--title-scan', action='store_true', help='capture the CSS title at frames 0-23')
     ap.add_argument('--games', type=int, default=1, help='2: the 3DS quits game 1 (LRAS), picks the stage, plays game 2')
+    ap.add_argument('--unlocks', choices=('match', 'quit', 'none'), default=None,
+                    help='the fresh save, one match short of Jigglypuff and Brinstar Depths (match: played until time runs out), '
+                         'or one second short of Mewtwo (quit: L+R+A+START); none: a new save earns nothing')
     ap.add_argument('--mm-port', type=int, default=43113)
     ap.add_argument('--code-encoding', default='fullwidth')
     args = ap.parse_args()
@@ -184,6 +193,7 @@ def main():
     if not args.vanilla_menus and not files.exists():
         subprocess.run([sys.executable, str(HERE.parent / 'slippi_files.py'), str(sd / "files"),
                         str(files)], check=True, capture_output=True)
+    (sd / 'no-scripted-input').write_text('tests\n')
     (sd / 'game.log').unlink(missing_ok=True)
     if not args.no_peer:
         procs['mm'] = start(fake_mm(args), OUT / 'fake_mm.log')
@@ -244,6 +254,79 @@ def main():
             time.sleep(.25)
         raise TimeoutError(f'scene {scene} mode {mode}: last {s["scene"]}/{s["mode"]}')
 
+    def engine_word(address, value=None):
+        with socket.create_connection(('127.0.0.1', PORT), 3) as s:
+            packet(s, '?')
+            receive(s)
+            try:
+                if value is None:
+                    packet(s, f'm{address:x},4')
+                    return int(receive(s), 16)
+                packet(s, f'M{address:x},4:{value:08x}')
+                assert receive(s) == 'OK'
+            finally:
+                packet(s, 'c')
+                packet(s, 'D')
+                receive(s)
+
+    # The save's unlock counters (struct gmm_x1868, types.h).
+    COUNTERS = {'fighter matches': 0x1870, 'Mewtwo seconds': 0x1874, 'stage matches': 0x1890, 'trophy matches': 0x1898}
+
+    def counter(name, value=None):
+        return patient(engine_word, patient(engine_word, symbols['gmMainLib_804D3EE0']) + COUNTERS[name], value)
+
+    def log_text():
+        return (sd / 'game.log').read_text(errors='replace')
+
+    def give_up():
+        patient(select.act, 0x1000, 3)              # pause, then L+R+A+START
+        patient(select.act, frames=20)
+        patient(select.act, 0x1160, 6)
+
+    def leave_css():
+        """B held on the character select, and everything that follows, back to the menus."""
+        before = {name: counter(name) for name in COUNTERS}
+        print('counters', before, flush=True)
+        text = log_text()
+        assert 'Slippi online: counted for unlocks' in text, 'the match was not counted'
+        assert before['fighter matches'] == {'match': 50, 'quit': 0, 'none': 1}[args.unlocks], before
+        patient(select.act, 0x200, 90)
+        end = time.monotonic() + 20
+        while patient(bottom.snapshot)['mode'] == 8 and time.monotonic() < end:
+            time.sleep(.25)
+        if args.unlocks == 'none':
+            wait_scene(1, 1)
+            assert 'new challenger' not in log_text() and 'to show' not in log_text()
+        else:
+            assert patient(bottom.snapshot)['mode'] == 20, 'no challenger'
+            patient(select.act, frames=100)
+            patient(capture, 'challenger')
+            assert f"fighter {15 if args.unlocks == 'match' else 10}" in log_text(), 'the wrong challenger'
+            patient(select.act, frames=120)
+            patient(select.act, 0x100, 2)           # the warning stays up until A
+            wait_scene(2, 20, timeout=90)
+            patient(select.act, frames=300)
+            patient(capture, 'challenger-fight')
+            give_up()
+            shown, last = 0, None
+            for _ in range(60):                     # the notices and trophies, one press each
+                s = patient(bottom.snapshot)
+                if s['mode'] == 1:
+                    break
+                if s['mode'] == 20 and s['scene'] != 2:
+                    if shown < 3:
+                        patient(capture, f'prize-{shown}')
+                    shown += 1
+                patient(select.act, 0x100, 2)
+                patient(select.act, frames=45)
+            wait_scene(1, 1)
+        patient(select.act, frames=60)
+        patient(capture, 'menu-after')
+        menu = patient(select.observe).get('menu')
+        print('menu after leaving', menu, flush=True)
+        assert menu and menu['kind'] == 8 and menu['selection'] == 2, 'not back on Direct'
+        print('unlocks: PASS', flush=True)
+
     def touch(x, y, frames=8):
         patient(set_word, 'mp_test_bottom_touch', x | (y << 16))
         patient(select.act, frames=frames)
@@ -264,6 +347,11 @@ def main():
             raise AssertionError('no main menu')
         select.act(frames=30)
         capture('menu-main')
+        if args.unlocks == 'match':
+            for name in ('fighter matches', 'stage matches', 'trophy matches'):
+                counter(name, 49)
+        elif args.unlocks == 'quit':
+            counter('Mewtwo seconds', 71999)
         # Main menu: 1P (hovered first) -> 1P menu; down twice to Online Play.
         select.act(0x100, 2)
         select.act(frames=40)
@@ -295,7 +383,7 @@ def main():
             sheet.save(OUT / 'title-sheet.png')
             return
         state = select.observe()
-        icon = args.icon if args.icon is not None else 2
+        icon = args.icon if args.icon is not None else 1 if args.unlocks else 2   # Mario: a new save has him
         bottom.choose(state, 0, icon)
         select.act(frames=30)
         capture('css-selected')
@@ -333,8 +421,9 @@ def main():
             # desync now ends the match (as in Slippi).
             write_profile(peer_dir, 'b', USERS['a']['connectCode'], args, 2, ['send_checksum=0'])
             procs['b'] = start([PC_TOOLS / ('slippi_fake_peer' + EXE), '--dir', peer_dir,
-                                '--frames', 900, '--linger', 5, '--chat', '0x88', '--hold-ms', 25000,
-                                '--games', args.games, '--no-checksum'],
+                                '--frames', 3600 if args.unlocks else 900, '--linger', 5, '--chat', '0x88', '--hold-ms', 25000,
+                                # with one game it gives up while the match is still loading here
+                                '--games', 2 if args.unlocks else args.games, '--no-checksum'],
                                OUT / 'peer_b.log')
         if args.buttons:
             patient(set_word, 'mp_test_keys', 8)
@@ -360,11 +449,17 @@ def main():
             s = wait_scene(2, 8, timeout=120)   # the match, after the VS splash
             patient(select.act, frames=200)
             patient(capture, 'match')
+            if args.unlocks in ('match', 'none'):
+                patient(engine_word, symbols['controller'] + 0x28, 1)   # one second left on the clock
+            elif args.unlocks == 'quit':
+                give_up()
             end = time.monotonic() + args.match_seconds
             while time.monotonic() < end and patient(bottom.snapshot)['scene'] != 8:
                 time.sleep(1)
             patient(select.act, frames=60)
             patient(capture, 'after-match')
+            if args.unlocks:
+                leave_css()
             if args.games > 1:
                 patient(select.act, 0x1000, 2)     # START: the loser picks the stage
                 wait_scene(9, 8, timeout=60)

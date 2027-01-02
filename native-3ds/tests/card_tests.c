@@ -8,6 +8,7 @@
 #include "../port/engine/card.c"
 
 static unsigned now = 1;
+static int failing_writes; /* SD writes that fail before they are queued */
 void mp_native_log(const char* text) { (void) text; }
 void mp_platform_log(const char* text) { (void) text; }
 void OSReport(const char* format, ...) { (void) format; }
@@ -23,7 +24,7 @@ void mp_gx_cache_range(void* p, unsigned n, unsigned written) { (void) p; (void)
 int mp_platform_card_list(char* names, unsigned capacity) { return mp_native_card_list(names, capacity); }
 int mp_platform_card_size(const char* name) { return mp_native_card_size(name); }
 int mp_platform_card_read(const char* n, void* d, unsigned s, unsigned o) { return mp_native_card_read(n, d, s, o); }
-int mp_platform_card_write(const char* n, const void* s, unsigned size) { return mp_native_card_write(n, s, size); }
+int mp_platform_card_write(const char* n, const void* s, unsigned size) { return failing_writes ? -1 : mp_native_card_write(n, s, size); }
 int mp_platform_card_remove(const char* name) { return mp_native_card_remove(name); }
 void mp_platform_card_sync(void) { mp_native_card_sync(); }
 unsigned mp_platform_card_time(void) { return mp_native_card_time(); }
@@ -74,10 +75,31 @@ static int content(char* name)
     return sector[0];
 }
 
+/* Nothing waits for a save: what holds back an online match (slippi_ui.c). */
+static void idle_tests(void)
+{
+    assert(mp_card_idle() && mp_native_card_idle());
+    create("70");
+    fill("70", 8);
+    assert(!mp_card_idle());
+    settle();
+    assert(mp_card_idle());
+    mp_native_card_sync();
+    assert(mp_native_card_idle());
+    /* A write that fails is not tried again: it must not wait for ever. */
+    failing_writes = 1;
+    fill("70", 9);
+    settle();
+    failing_writes = 0;
+    assert(files[find("70")].dirty && mp_card_idle() && mp_native_card_idle());
+    assert(CARDDelete(0, "70") == CARD_RESULT_READY);
+}
+
 int main(void)
 {
     mkdir("sdmc:", 0777);
     launch();
+    idle_tests();
 
     /* A new file reaches the SD card with its data, never empty. */
     create("39");

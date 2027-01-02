@@ -81,7 +81,8 @@ int mp_platform_slippi_net_remote_character(void);
 int mp_platform_slippi_net_time_offset_us(void);
 
 /* The Direct menu flow (port/3ds/slippi/slippi_ui.c, names without mp_platform_).
- * ui_css: packed = ready | ckind << 8 | color << 16; trigger/held = the local
+ * ui_css: packed = ready | saving << 1 (card.c still has a save to hand to the SD
+ * writer) | ckind << 8 | color << 16; trigger/held = the local
  * port's HSD buttons. Returns flags: 1 locked in, 2 start the match, 4 go to
  * the SSS; 0x100/0x200/0x400/0x800 = forward/back/error/move sound.
  * ui_event: 1 CSS entered, 2 left to the menus, 3 stage picked (stage |

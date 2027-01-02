@@ -37,6 +37,7 @@ int slippi_net_ping_ms(void);
 int slippi_net_remote_character(void);
 extern int mp_native_file_write_async(const char *path, const void *src, unsigned size);
 extern void mp_native_card_sync(void);
+extern int mp_native_card_idle(void);
 extern void *mp_native_slippi_file_load(const char *path);
 extern unsigned mp_native_slippi_file_size(void);
 extern void mp_native_log(const char *);
@@ -54,6 +55,7 @@ enum { SFX_FORWARD = 0x100, SFX_BACK = 0x200, SFX_ERROR = 0x400, SFX_MOVE = 0x80
 const char slippi_ui_keys[SLIPPI_KEYS + 1] = "1234567890QWERTYUIOPASDFGHJKL#ZXCVBNM\b\x1b<>\r";
 
 static SlippiUiView ui;
+static int engine_saving, held_frames;   /* send_when_saved */
 static int started, sent, games, ckind = -1, color, lock_ckind, lock_color, stage = -1, alt;
 static int user_loaded, history_loaded, frame, pending_start, pending_cancel, sfx;
 static int in_match;          /* from both locked in to the end of the game */
@@ -207,7 +209,7 @@ static void send_selections(void)
 static void stop(int phase)
 {
     if (started) slippi_net_stop();
-    started = sent = in_match = 0;
+    started = sent = in_match = held_frames = 0;
     ui.locked = ui.need_stage = ui.chose_stage = 0;
     ui.hold_z = 0;
     ui.phase = phase;
@@ -600,6 +602,24 @@ int slippi_ui_local_port(void)
     return local_port();
 }
 
+/* The last match's save may still be on its way to the SD card. The opponent
+ * hears of our lock-in only once it is written, so no match starts meanwhile;
+ * here it looks locked in at once. */
+static void send_when_saved(void)
+{
+    if (engine_saving || !mp_native_card_idle()) {
+        held_frames++;
+        return;
+    }
+    if (held_frames) {
+        char text[80];
+        snprintf(text, sizeof text, "Slippi UI: lock-in held %d frames for the save\n", held_frames);
+        mp_native_log(text);
+        held_frames = 0;
+    }
+    send_selections();
+}
+
 static void update_net(void)
 {
     int st = slippi_net_status(), kind;
@@ -642,7 +662,7 @@ static void update_net(void)
             sp_unlock();
             changed();
         }
-        if (ui.locked && !sent) send_selections();
+        if (ui.locked && !sent) send_when_saved();
         if (frame % 30 == 0) {
             int ping = slippi_net_ping_ms();
             if (ping != ui.ping_ms) {
@@ -657,6 +677,7 @@ static void update_net(void)
 int slippi_ui_css(int packed, int trigger, int held)
 {
     int flags = 0, ready = packed & 1;
+    engine_saving = packed >> 1 & 1;
     ckind = (packed >> 8) & 0xFF;
     color = (packed >> 16) & 0xFF;
     if (ckind != ui.ckind) {
@@ -730,7 +751,7 @@ int slippi_ui_css(int packed, int trigger, int held)
                 lock_color = color;
                 ui.locked = 1;
                 sent = 0;
-                send_selections();
+                send_when_saved();
             }
             sfx |= SFX_FORWARD;
             changed();

@@ -105,7 +105,9 @@ To turn online play off again, delete `SD:/3ds/melee/slippi/files/`.
 - You can only pick the **fighters and stages your save has unlocked**.
 - When the 3DS picks the random first stage, it picks one you have unlocked. On a new save, that is Fountain of Dreams, Pokémon Stadium or Yoshi's Story.
 - **Your opponent can pick anything.** You play against fighters and on stages you haven't unlocked, and they stay locked in your save. That includes the first stage, when it is their console's pick that counts.
-- Online matches don't count towards unlocking anything.
+- **Online matches count towards unlocking fighters, stages and trophies**, like VS. Mode matches do. Only what *you* do counts, never your opponent. A match that someone quits or that loses its connection adds only its play time, coins and KOs.
+- **New challengers, messages and trophies appear when you leave the character select screen** for the menus, one challenger each time. Then play at least one more match before the next can come.
+- Online matches don't change your VS. Mode totals or VS. Records.
 
 ### Coming from the separate beta app
 
