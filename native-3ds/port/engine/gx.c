@@ -750,14 +750,30 @@ volatile unsigned mp_gx_checks_missed[16]; /* by slot */
 volatile unsigned mp_gx_check_ticks; /* apart from the others: what is cached says nothing about a cost */
 #define CHECK_TICKS (8*40500u) /* for all checks of a frame */
 static unsigned prepare_start;
+/* Since it began, without taking the model down for its record: that is not
+ * a matter of what is cached. */
+static unsigned check_ticks(void){extern unsigned mp_platform_still_ticks(void);return mp_platform_ticks()-prepare_start-mp_platform_still_ticks();}
 void mp_gx_ghost(unsigned mode,unsigned cost){
     flush();
     if(GHOST_CHECKS(ghost)){
-        extern void mp_platform_check_done(void);unsigned ticks=mp_platform_ticks()-prepare_start;
+        extern void mp_platform_check_done(void);unsigned ticks=check_ticks();
         check_spent+=ticks;mp_gx_check_ticks+=ticks;mp_platform_check_done();
     }else if((ghost&MP_DRAW_GHOST)==MP_DRAW_GHOST_PREPARE){mp_gx_prepare_ticks+=mp_platform_ticks()-prepare_start;mp_gx_prepare_cost+=cost;}
     ghost=mode;
-    if((mode&MP_DRAW_GHOST)==MP_DRAW_GHOST_PREPARE)prepare_start=mp_platform_ticks();
+    if((mode&MP_DRAW_GHOST)==MP_DRAW_GHOST_PREPARE){extern unsigned mp_platform_still_ticks(void);
+        prepare_start=mp_platform_ticks()-(GHOST_CHECKS(mode)?mp_platform_still_ticks():0);}
+}
+/* A model that stands still: recorded while it is drawn, then drawn from that
+ * record (port/3ds/still_draw.h, which has the operations). view: the matrix
+ * that takes the model from the world to the camera. */
+static unsigned still_recording;
+static void projection_rows(float(*u)[4]);
+void mp_gx_still(unsigned op,unsigned slot,unsigned serial,const float*view){
+    extern void mp_platform_still(const void*request);
+    static struct{unsigned op,slot,serial;float view[12],projection[4][4];DrawState draw;}r;
+    flush();still_recording=op==MP_STILL_RECORD;
+    r.op=op;r.slot=slot;r.serial=serial;memcpy(r.view,view,sizeof(r.view));
+    projection_rows(r.projection);resolve_draw(&r.draw,0);mp_platform_still(&r);
 }
 /* Draw this frame, but leave the one before it on the display. */
 void mp_gx_hold_frame(void){extern void mp_platform_hold_frame(void);flush();mp_platform_hold_frame();}
@@ -1062,6 +1078,19 @@ static float light_weight(unsigned i,unsigned mode,const float*point){
     float num=a[0]+a[1]*cosine+a[2]*cosine*cosine,den=k[0]+k[1]*distance+k[2]*distance*distance;
     return den>0&&num>0?weight*num/den:0;
 }
+/* Camera to screen, as the shaders use it. */
+static void projection_rows(float(*u)[4]){
+    float sx=1,sy=1,ox=0,oy=0,sz=1,oz=0;
+    if(viewport[2]>0&&viewport[3]>0){sx=viewport[2]/640.f;sy=viewport[3]/480.f;
+        ox=(2*viewport[0]+viewport[2]-640.f)/640.f;oy=(480.f-2*viewport[1]-viewport[3])/480.f;
+        sz=viewport[5]-viewport[4];oz=viewport[5]-1.f;}
+    for(int j=0;j<4;++j){
+        u[0][j]=projection[1][j]*sy+projection[3][j]*oy;
+        u[1][j]=-projection[0][j]*sx-projection[3][j]*ox;
+        u[2][j]=(ztexture[0]==GX_ZT_REPLACE&&ztexture[1]==GX_TF_Z8?0:projection[2][j]*sz)+projection[3][j]*oz;
+        u[3][j]=projection[3][j];
+    }
+}
 static int prepare_gpu_shading(void)
 {
     gpu_reject_reason=1;
@@ -1136,15 +1165,8 @@ static int prepare_gpu_shading(void)
         memcpy(u+MP_GPU_POS,position_mtx[(current_mtx/3)&63],3*16);
         memcpy(u+MP_GPU_NORMAL,normal_mtx[(current_mtx/3)&63],3*16);
     }
-    float sx=1,sy=1,ox=0,oy=0,sz=1,oz=0;
-    if(viewport[2]>0&&viewport[3]>0){sx=viewport[2]/640.f;sy=viewport[3]/480.f;
-        ox=(2*viewport[0]+viewport[2]-640.f)/640.f;oy=(480.f-2*viewport[1]-viewport[3])/480.f;
-        sz=viewport[5]-viewport[4];oz=viewport[5]-1.f;}
+    projection_rows(u+MP_GPU_PROJECTION);
     for(int j=0;j<4;++j){
-        u[MP_GPU_PROJECTION][j]=projection[1][j]*sy+projection[3][j]*oy;
-        u[MP_GPU_PROJECTION+1][j]=-projection[0][j]*sx-projection[3][j]*ox;
-        u[MP_GPU_PROJECTION+2][j]=(ztexture[0]==GX_ZT_REPLACE&&ztexture[1]==GX_TF_Z8?0:projection[2][j]*sz)+projection[3][j]*oz;
-        u[MP_GPU_PROJECTION+3][j]=projection[3][j];
         u[MP_GPU_SHADE][j]=flat_shading?flat_color[j]:shade_plan.out[j].c;
         u[MP_GPU_SHADE+1][j]=flat_shading?0:shade_plan.out[j].x;
         u[MP_GPU_SHADE+2][j]=flat_shading?0:shade_plan.out[j].a;
@@ -1656,10 +1678,10 @@ static void call_display_list(void*list,u32 nbytes){
     u32 profile_start=0;
     if(!(profile_list_sequence++%PROFILE_PERIOD)){profile_start=mp_platform_ticks();
         static u32 last_poll;if(!mp_gx_async&&(u32)(profile_start-last_poll)>=40500){extern void mp_engine_poll(void);last_poll=profile_start;mp_engine_poll();}}
-    if(GHOST_CHECKS(ghost)&&check_spent+(mp_platform_ticks()-prepare_start)>CHECK_TICKS){
+    if(GHOST_CHECKS(ghost)&&check_spent+check_ticks()>CHECK_TICKS){
         flush();remaining=0;++mp_gx_checks_missed[ghost>>MP_DRAW_GHOST_CHECK_SLOT&15];return;}
     /* What is prepared off screen will be wanted once the camera turns. */
-    unsigned cull=(ghost&MP_DRAW_GHOST)!=MP_DRAW_GHOST_PREPARE,early=cull&&!mp_gx_list_uncached&&geometry_early_outside(list,nbytes);
+    unsigned cull=(ghost&MP_DRAW_GHOST)!=MP_DRAW_GHOST_PREPARE&&!still_recording,early=cull&&!mp_gx_list_uncached&&geometry_early_outside(list,nbytes);
 #ifdef MP_RENDER_REWORK_TEST
     if(early&&!geometry_early_validate)
 #else

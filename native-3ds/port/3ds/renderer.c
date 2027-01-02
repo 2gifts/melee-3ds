@@ -126,6 +126,8 @@ static unsigned render_bench_gpu_queues;
 static int stereo_failed;
 #define OUTPUT_FLAGS (GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8))
 static int point_program_active;
+static int still_active(void); /* still_draw.h */
+static shaderProgram_s*still_selected(void);
 static unsigned clamped_program_current;
 static int clamped_program_active=-1;
 static DVLB_s*clamped_dvlb[4];
@@ -142,12 +144,13 @@ static void bind_program(int points){
     if(changed){if(point_program_active==2)C3D_TexBind(1,NULL);
         shaderProgram_s*selected=stereo_active?(points==2?&stereo_dual_program:points==1?&stereo_point_program:&stereo_program):(points==2?&dual_program:points==1?&point_program:&program);
 #ifdef MP_SMOKE_TEST
-        if(lighting_uniform_disable&&points!=3)selected=&light_reference_program[(stereo_active?3:0)+points];
+        if(lighting_uniform_disable&&points<3)selected=&light_reference_program[(stereo_active?3:0)+points];
         if(points==3)selected=stereo_reuse_shared_disable?&stereo_reuse_program:&stereo_reuse_shared_program;
         light_reference_active=!!lighting_uniform_disable;
         stereo_reuse_shared_active=!!stereo_reuse_shared_disable;
 #endif
         if(clamped_program_current&&points<3)selected=&clamped_program[(stereo_active?3:0)+points];
+        if(points==4)selected=still_selected();
         C3D_BindProgram(selected);point_program_active=points;clamped_program_active=clamped_program_current;}
 }
 static int texture_vram_release_one(unsigned cold);
@@ -283,7 +286,12 @@ typedef struct{unsigned id,frame,bytes,count,index_count;float us,vs;int texture
 #endif
 } NativeGeometry;
 #define NATIVE_GEOMETRY_ENTRIES 2048
+#ifdef MP_SMOKE_TEST
+volatile unsigned mp_native_geometry_budget=4*1024*1024; /* development: less of it evicts more */
+#define NATIVE_GEOMETRY_BUDGET mp_native_geometry_budget
+#else
 #define NATIVE_GEOMETRY_BUDGET (4*1024*1024)
+#endif
 static NativeGeometry native_geometry[NATIVE_GEOMETRY_ENTRIES];
 _Static_assert(NATIVE_GEOMETRY_ENTRIES==MP_CACHE_LRU_SLOTS,"Native geometry LRU size");
 static MPCacheLru native_geometry_lru;
@@ -309,8 +317,10 @@ static unsigned stereo_reuse_viewport;
 #endif
 static float stereo_scale_cache,stereo_bias_cache;
 static unsigned stereo_shift_valid;
+static void still_eye_shift(float scale,float convergence);
 /* Vertex attribute 6: eye scale, -convergence and -pop-out limit. */
 static void stereo_shift(float scale,float convergence){
+    if(still_active()){still_eye_shift(scale,convergence);return;}
     if(!stereo_shift_valid||scale!=stereo_scale_cache||convergence!=stereo_bias_cache
 #ifdef MP_SMOKE_TEST
        ||stereo_order_reference
@@ -531,12 +541,13 @@ static void convert_vertices(Vertex*dest,const Vertex*be,unsigned count,int text
         if(textured){v->t[0]*=us;v->t[1]=1.f-v->t[1]*vs;}
     }
 }
+static void still_forget(const Vertex*vertices); /* still_draw.h */
 static void native_geometry_free(NativeGeometry*e){
 #ifdef MP_SMOKE_TEST
     if(e->bounds){free(e->bounds);stereo_reuse_bounds_bytes-=sizeof(MPStereoBounds);}
 #endif
     if(e->id)mp_cache_lru_remove(&native_geometry_lru,(unsigned)(e-native_geometry)+1);
-    if(e->vertices){linearFree(e->vertices);native_geometry_bytes-=e->bytes;}memset(e,0,sizeof(*e));
+    if(e->vertices){still_forget(e->vertices);linearFree(e->vertices);native_geometry_bytes-=e->bytes;}memset(e,0,sizeof(*e));
 }
 /* Engine texgen (gx.c texture_coord) for cached raw attributes, with the same
  * floating-point operation order, followed by this texture's padding scale.
@@ -745,6 +756,9 @@ static NativeGeometry*native_geometry_get(const Vertex*be,unsigned count,const D
         .uv=texgen?(void*)((u8*)v+uv_offset):NULL};native_geometry_bytes+=bytes;
     mp_cache_lru_touch(&native_geometry_lru,(unsigned)(slot-native_geometry)+1);return slot;
 }
+static volatile unsigned mp_prepare_missed[16]; /* by slot */
+static void renderer_begin(void);static void native_submit(const Vertex*be,unsigned count,const Draw*state);
+#include "still_draw.h"
 static u32 rgba(unsigned r,unsigned g,unsigned b,unsigned a){return(r<<24)|(g<<16)|(b<<8)|a;}
 static u32 rgb565(unsigned v){return mp_rgb565(v);}
 static u32 rgb5a3(unsigned v){return mp_rgb5a3(v);}
@@ -1126,7 +1140,7 @@ int mp_renderer_init(void)
             if(DVLE_GetUniformRegister(&boolean_layouts[i]->DVLE[0],lighting_boolean_names[b])!=0x68+b)
                 mp_native_panic("Shader boolean uniform layout changed");
     }
-    if(!stereo_dvlb||!stereo_dual_dvlb)return 0;
+    if(!stereo_dvlb||!stereo_dual_dvlb||!still_init())return 0;
     shaderProgramInit(&stereo_program);shaderProgramSetVsh(&stereo_program,&stereo_dvlb->DVLE[0]);
     shaderProgramInit(&stereo_point_program);shaderProgramSetVsh(&stereo_point_program,&stereo_dvlb->DVLE[0]);shaderProgramSetGsh(&stereo_point_program,&stereo_dvlb->DVLE[1],3);
     shaderProgramInit(&stereo_dual_program);shaderProgramSetVsh(&stereo_dual_program,&stereo_dual_dvlb->DVLE[0]);
@@ -1225,7 +1239,7 @@ static void renderer_begin(void)
     /* Context bindings outlive a GPU frame. Drop them before compacting or
      * freeing cache objects, including when the next draw is untextured. */
     C3D_TexBind(0,NULL);C3D_TexBind(1,NULL);C3D_TexBind(2,NULL);
-    texture_vram_frame_begin();
+    texture_vram_frame_begin();still_frame_begin();
     /* Retain unchanged textures across menu visits. Capacity and allocation
      * pressure already evict the least recently used entries; expiring them
      * after 120 frames forced needless decoding when backing out of menus.
@@ -1276,7 +1290,6 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state);
 u64 mp_prepare_ticks; /* spent on draws that only fill the caches */
 /* Checking models that should be cached may take this long in a frame. */
 #define PREPARE_CHECK_TICKS (8*(SYSCLOCK_ARM11/1000))
-static volatile unsigned mp_prepare_missed[16]; /* by slot */
 unsigned mp_native_prepare_missed(unsigned slot){return mp_prepare_missed[slot&15];}
 u64 mp_check_ticks;
 /* Checks whose draws are through. */
@@ -1291,10 +1304,12 @@ void mp_native_submit(const Vertex*be,unsigned count,const Draw*state)
         static unsigned frame;static u64 before;
         unsigned check=read32(&state->blend)&MP_DRAW_GHOST_CHECK;
         u64 start=svcGetSystemTick();
-        renderer_begin();
+        renderer_begin();still_take_ticks=0;
         if(frame!=frame_number){frame=frame_number;before=mp_check_ticks;}
         if(check&&mp_check_ticks-before>PREPARE_CHECK_TICKS)++mp_prepare_missed[read32(&state->blend)>>MP_DRAW_GHOST_CHECK_SLOT&15];
         else native_submit(be,count,state);
+        /* Taking a model down says nothing about what is cached. */
+        start+=still_take_ticks;
         *(check?&mp_check_ticks:&mp_prepare_ticks)+=svcGetSystemTick()-start;
     }else native_submit(be,count,state);
     mp_translator_site=site;
@@ -1320,7 +1335,7 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     /* The zig-zag stereo order can leave the right eye active. An offscreen
      * capture must always populate the left eye read by framebuffer copies. */
     if(left_only&&stereo_active&&stereo_eye)screen_viewport(width);
-    unsigned clip[4];if(!mp_scissor_rect_width(d.scissor[0],d.scissor[1],d.scissor[2],d.scissor[3],width,clip))return;
+    unsigned clip[4];if(!mp_scissor_rect_width(d.scissor[0],d.scissor[1],d.scissor[2],d.scissor[3],width,clip)){if(still_taking)still_refuse(2);return;}
     /* PICA's viewport origin is at the bottom; the first VRAM tile rows
      * become the upper half of the 800-pixel framebuffer (left LCD view). */
     if(stereo_active&&!stereo_eye){clip[1]+=400;clip[3]+=400;}
@@ -1343,7 +1358,7 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     if(two_uv){t1=texture(&second);texture_pin=NULL;texture_pin_bytes=0;if(!t)mp_native_panic("Layered material has no base texture");}
     native_detail_end(0,measured);
 #ifndef MP_SMOKE_TEST
-    bind_program(two_uv?2:d.points!=0);
+    bind_program(still_draw?STILL_PROGRAM:two_uv?2:d.points!=0);
 #endif
     if(state_needed(STATE_SCISSOR,memcmp(clip,raster_state.clip,sizeof(clip))!=0))C3D_SetScissor(GPU_SCISSOR_NORMAL,clip[0],clip[1],clip[2],clip[3]);
     memcpy(raster_state.clip,clip,sizeof(clip));
@@ -1356,8 +1371,9 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     measured=native_detail_begin(2);
     /* Renderer texgen reads raw coordinates: convert without the padding scale. */
     unsigned texgen=!two_uv&&d.gpu&&read32(&((const MPGPUUniforms*)d.gpu)->texgen_mode);
-    NativeGeometry*geometry=two_uv?NULL:native_geometry_get(be,count,&d,t!=NULL&&!texgen,us,vs,texgen);const Vertex*submitted;float*submitted_uv=NULL;
-    if(geometry){submitted=geometry->vertices;draw_indices=geometry->indices;}
+    NativeGeometry*geometry=two_uv||still_draw?NULL:native_geometry_get(be,count,&d,t!=NULL&&!texgen,us,vs,texgen);const Vertex*submitted;float*submitted_uv=NULL;
+    if(still_draw){submitted=NULL;draw_indices=still_draw->index;}
+    else if(geometry){submitted=geometry->vertices;draw_indices=geometry->indices;}
     else{
         NATIVE_WORK(7,count);
         reserve_dynamic(count,d.index_count);
@@ -1371,13 +1387,15 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
         vertex_count+=count;index_count+=d.index_count;
     }
     native_detail_end(2,measured);
+    if(still_taking)still_take(&d,(const u32*)state,submitted,geometry!=NULL,count,two_uv,texgen,us,vs);
     if(ghost==MP_DRAW_GHOST_PREPARE)return; /* it is in the caches now */
     int reuse=0;
 #ifdef MP_SMOKE_TEST
     reuse=!left_only&&stereo_reuse_eligible(geometry,&d);
-    bind_program(reuse?3:two_uv?2:d.points!=0);
+    bind_program(reuse?3:still_draw?STILL_PROGRAM:two_uv?2:d.points!=0);
 #endif
     measured=native_detail_begin(1);
+    if(still_draw)still_bind();else{
     unsigned branch=0;
     if(d.gpu){const MPGPUUniforms*u=(const void*)d.gpu;
         branch=(read32(&u->constant_color)?1:0)|((read32(&u->value[MP_GPU_CONFIG][0])||read32(&u->value[MP_GPU_CONFIG+1][0]))?2:0);
@@ -1425,12 +1443,13 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     upload_gpu_uniforms((const void*)d.gpu,matrix_mask,branch);
     if(clamped_program_current)clamped_attributes((const void*)d.gpu);
     }
+    }
     native_detail_end(1,measured);
     measured=native_detail_begin(3);
     const float*matrix_uv=texgen?texture_matrix_uv(geometry,submitted,count,(const void*)d.gpu,us,vs):NULL;
-    if(two_uv)layered_vertex_pointer(submitted,submitted_uv);else if(matrix_uv)matrix_vertex_pointer(submitted,matrix_uv);else vertex_pointer(submitted);
+    if(still_draw){}else if(two_uv)layered_vertex_pointer(submitted,submitted_uv);else if(matrix_uv)matrix_vertex_pointer(submitted,matrix_uv);else vertex_pointer(submitted);
     static unsigned sampled;
-    if(sampled++<5){char text[200];const Vertex*v=submitted;snprintf(text,sizeof(text),"GX draw texture=%08lx fmt=%lu %lux%lu rgba=%.2f %.2f %.2f %.2f uv=%.2f %.2f\n",(unsigned long)d.image,(unsigned long)d.format,(unsigned long)d.w,(unsigned long)d.h,v->c[0],v->c[1],v->c[2],v->c[3],v->t[0],v->t[1]);mp_native_log(text);}
+    if(!still_draw&&sampled++<5){char text[200];const Vertex*v=submitted;snprintf(text,sizeof(text),"GX draw texture=%08lx fmt=%lu %lux%lu rgba=%.2f %.2f %.2f %.2f uv=%.2f %.2f\n",(unsigned long)d.image,(unsigned long)d.format,(unsigned long)d.w,(unsigned long)d.h,v->c[0],v->c[1],v->c[2],v->c[3],v->t[0],v->t[1]);mp_native_log(text);}
     unsigned env_key=d.layer?8:t?!!d.texture_rgb|(!!d.texture_alpha<<1)|((!!d.texture_alpha&&(d.format==0||d.format==1))<<2):0;
     if(!d.layer)env_key|=(d.overlay?16:0)|(d.light?32:0);
     if(d.layer&&layer.mode==MP_FRAGMENT_DECAL){
@@ -2034,4 +2053,4 @@ unsigned mp_renderer_read_eye(unsigned eye,u32*out){
     C3D_SyncDisplayTransfer((u32*)stereo_target->frameBuf.colorBuf+eye*240*400,GX_BUFFER_DIM(240,400),out,GX_BUFFER_DIM(240,400),0);
     GSPGPU_InvalidateDataCache(out,240*400*4);return 1;
 }
-void mp_renderer_exit(void){texture_warm_exit();C3D_Fini();for(unsigned i=0;i<EFB_SLOTS;++i)if(efb_textures[i].texture.tex.data)C3D_TexDelete(&efb_textures[i].texture.tex);if(efb_capture.data)C3D_TexDelete(&efb_capture);for(unsigned i=0;i<NATIVE_GEOMETRY_ENTRIES;++i)native_geometry_free(&native_geometry[i]);for(unsigned i=0;i<texture_count;++i)C3D_TexDelete(&textures[i].tex);linearFree(efb_pixels);linearFree(indices);linearFree(vertices);linearFree(layer_uv);linearFree(tm_uv);shaderProgramFree(&point_program);shaderProgramFree(&program);shaderProgramFree(&dual_program);shaderProgramFree(&stereo_program);shaderProgramFree(&stereo_point_program);shaderProgramFree(&stereo_dual_program);DVLB_Free(dvlb);DVLB_Free(dual_dvlb);DVLB_Free(stereo_dvlb);DVLB_Free(stereo_dual_dvlb);for(unsigned i=0;i<6;++i)shaderProgramFree(&clamped_program[i]);for(unsigned i=0;i<4;++i)DVLB_Free(clamped_dvlb[i]);}
+void mp_renderer_exit(void){texture_warm_exit();still_exit();C3D_Fini();for(unsigned i=0;i<EFB_SLOTS;++i)if(efb_textures[i].texture.tex.data)C3D_TexDelete(&efb_textures[i].texture.tex);if(efb_capture.data)C3D_TexDelete(&efb_capture);for(unsigned i=0;i<NATIVE_GEOMETRY_ENTRIES;++i)native_geometry_free(&native_geometry[i]);for(unsigned i=0;i<texture_count;++i)C3D_TexDelete(&textures[i].tex);linearFree(efb_pixels);linearFree(indices);linearFree(vertices);linearFree(layer_uv);linearFree(tm_uv);shaderProgramFree(&point_program);shaderProgramFree(&program);shaderProgramFree(&dual_program);shaderProgramFree(&stereo_program);shaderProgramFree(&stereo_point_program);shaderProgramFree(&stereo_dual_program);DVLB_Free(dvlb);DVLB_Free(dual_dvlb);DVLB_Free(stereo_dvlb);DVLB_Free(stereo_dual_dvlb);for(unsigned i=0;i<6;++i)shaderProgramFree(&clamped_program[i]);for(unsigned i=0;i<4;++i)DVLB_Free(clamped_dvlb[i]);}

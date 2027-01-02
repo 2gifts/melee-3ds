@@ -34,7 +34,7 @@ BY_ADDRESS = {('GXSetArray', 'p'), ('GXCopyDisp', 'dest'), ('GXCopyTex', 'dest')
               ('mp_gx_source_write', 'p')}
 # Pointer arguments whose contents are copied into the record (words).
 # 'type' entries depend on another argument; None marks a nullable pointer.
-BLOBS = {('GXLoadPosMtxImm', 'm'): 12, ('GXLoadNrmMtxImm', 'm'): 12,
+BLOBS = {('mp_gx_still', 'view'): 12, ('GXLoadPosMtxImm', 'm'): 12, ('GXLoadNrmMtxImm', 'm'): 12,
          ('GXLoadTexMtxImm', 'm'): 'type==GX_MTX2x4?8:12', ('GXSetProjection', 'm'): 16,
          ('GXSetProjectionv', 'p'): 7, ('GXSetIndTexMtx', 'm'): 6,
          ('GXLoadTexObj', 'o'): 'sizeof(GXTexObj)/4', ('GXLoadTlut', 'o'): 'sizeof(GXTlutObj)/4',

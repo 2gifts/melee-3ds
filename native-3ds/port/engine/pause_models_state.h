@@ -10,17 +10,18 @@
  * one the pause camera looks at, then the others on screen. The next one does
  * not wait for a fade.
  * In later pauses a model is most likely still cached. Those are only checked,
- * with one draw that shows nothing, MP_PAUSE_CHECKS players a frame, and each
- * fades as soon as its own check has passed. A check also prepares what it
+ * with one draw that shows nothing. A check also prepares what it
  * finds missing, up to a time limit. If it reached that it is repeated, and
  * after MP_PAUSE_TRIES the model is prepared like a new one.
+ * The check is also where a model is taken down to be recorded (MPPauseStill
+ * below), so a model that was just prepared has one too. Each fades as soon as
+ * its own check has passed and its record is there.
  * No engine types here: tests/pause_models_tests.c runs it on the host. */
 /* One for each player, then one for the second fighter of each (Ice Climbers). */
 #define MP_PAUSE_PLAYERS 6u
 #define MP_PAUSE_SLOTS (2 * MP_PAUSE_PLAYERS)
 #define MP_PAUSE_ALL ((1u << MP_PAUSE_SLOTS) - 1)
 #define MP_PAUSE_PARTS_DONE 0xffffu
-#define MP_PAUSE_CHECKS 2u
 #define MP_PAUSE_TRIES 10u
 
 /* IN: low poly is solid, the full model fades in. OUT: the full model is
@@ -29,7 +30,10 @@ enum { MP_PAUSE_LOW, MP_PAUSE_CHECK, MP_PAUSE_PREPARE, MP_PAUSE_IN, MP_PAUSE_OUT
 
 typedef struct MPPauseModels {
     unsigned full;      /* slots that show the full model alone */
-    unsigned prepared;  /* slots prepared in this pause */
+    unsigned prepared;  /* slots prepared in this pause, and checked */
+    unsigned fresh;     /* slots prepared part by part, with their check to come */
+    unsigned recorded;  /* set before a step: slots with a record, or that cannot have one */
+    unsigned room;      /* set before a step: how many a frame may check */
     unsigned seen;      /* slots drawn since the last tick */
     unsigned away;      /* of those, slots out of the camera's view: after the others */
     unsigned unknown;   /* of those, slots with a model not prepared before */
@@ -83,7 +87,7 @@ static inline void mp_pause_models_parts(MPPauseModels* s, unsigned end)
 static inline void mp_pause_models_end_fades(MPPauseModels* s, unsigned full)
 {
     s->full = full;
-    s->preparing = s->drawn = s->checking = s->checked = s->evicted = 0;
+    s->fresh = s->preparing = s->drawn = s->checking = s->checked = s->evicted = 0;
     for (unsigned i = 0; i < MP_PAUSE_SLOTS; ++i) s->frame[i] = s->tries[i] = 0;
 }
 
@@ -112,7 +116,11 @@ static inline void mp_pause_models_step(MPPauseModels* s, unsigned paused, unsig
     s->checking = s->drawn = 0;
     s->prepared |= s->checked & passed;
     for (unsigned i = 0; i < MP_PAUSE_SLOTS; ++i)
-        if ((s->checked & failed) >> i & 1 && ++s->tries[i] >= MP_PAUSE_TRIES) s->evicted |= 1u << i;
+        if ((s->checked & failed) >> i & 1 && ++s->tries[i] >= MP_PAUSE_TRIES) {
+            if (s->fresh >> i & 1) s->prepared |= 1u << i; /* it does not get any better */
+            else s->evicted |= 1u << i;
+        }
+    s->fresh &= ~s->prepared;
     s->checked &= ~(passed | failed);
     if (!seen) return; /* nothing was drawn */
     s->fade = fade;
@@ -121,29 +129,30 @@ static inline void mp_pause_models_step(MPPauseModels* s, unsigned paused, unsig
             s->frame[i] = 0;
             s->full |= 1u << i;
         }
-    unsigned quick = seen & ~(s->full | s->prepared | s->checked | s->evicted | unknown);
-    for (unsigned n = 0; n < MP_PAUSE_CHECKS && quick; ++n) {
+    if (s->preparing && !drew_checks && s->next == MP_PAUSE_PARTS_DONE && seen >> (s->preparing - 1) & 1) {
+        s->fresh |= 1u << (s->preparing - 1);
+        s->tries[s->preparing - 1] = 0;
+        s->preparing = 0;
+    }
+    unsigned quick = seen & ~(s->full | s->prepared | s->checked) & (s->fresh | ~(s->evicted | unknown));
+    for (unsigned n = 0; n < s->room && quick; ++n) {
         unsigned slot = mp_pause_models_first(quick, focus, away);
         s->checking |= 1u << slot;
         quick &= ~(1u << slot);
     }
-    unsigned waiting = seen & ~s->full & ~s->prepared & (unknown | s->evicted);
+    unsigned waiting = seen & ~(s->full | s->prepared | s->fresh) & (unknown | s->evicted);
     if (s->preparing) {
         unsigned slot = s->preparing - 1;
         if (!(waiting >> slot & 1) || (focus < MP_PAUSE_SLOTS && focus != slot && waiting >> focus & 1)) {
             s->preparing = 0;
         } else if (drew_checks) {
             /* that frame had no time for its parts */
-        } else if (s->next == MP_PAUSE_PARTS_DONE) {
-            s->prepared |= 1u << slot;
-            waiting &= ~(1u << slot);
-            s->preparing = 0;
         } else {
             s->part = s->next;
         }
     }
     for (unsigned i = 0; i < MP_PAUSE_SLOTS; ++i)
-        if ((seen & s->prepared & ~s->full) >> i & 1 && !s->frame[i]) {
+        if ((seen & s->prepared & s->recorded & ~s->full) >> i & 1 && !s->frame[i]) {
             if (fade) s->frame[i] = 1;
             else s->full |= 1u << i;
         }
@@ -152,5 +161,77 @@ static inline void mp_pause_models_step(MPPauseModels* s, unsigned paused, unsig
         s->part = 0;
     }
     s->next = MP_PAUSE_PARTS_DONE;
+}
+
+/* The fighters stand still, so a full model is recorded before it fades in and
+ * from then on drawn from that record, which costs far less (still_mesh.h).
+ * Its draws are taken down as part of its check. A model that became the full
+ * one without a check (after a picture) is taken down while it is drawn. */
+typedef struct MPPauseStill {
+    unsigned waiting;   /* slots taken down, without an answer from the renderer yet */
+    unsigned ready;     /* slots to draw from their record */
+    unsigned refused;   /* slots whose model cannot be recorded */
+    unsigned solid;     /* the slot to take down as it is drawn in this frame, plus one; 0: none */
+    unsigned begun;     /* slots being taken down in this frame */
+    unsigned finished;  /* slots that were in the last one */
+    unsigned again;     /* slots to take down once more: their checks start over */
+    unsigned passes[MP_PAUSE_SLOTS]; /* render passes taken down: some fighters are not drawn in all */
+    unsigned serial[MP_PAUSE_SLOTS], last; /* which recording is meant */
+} MPPauseStill;
+
+/* Slot's model is drawn in PASS to be taken down. */
+static inline void mp_pause_still_take(MPPauseStill* s, unsigned slot, unsigned pass)
+{
+    if (!(s->begun >> slot & 1)) {
+        s->begun |= 1u << slot;
+        s->passes[slot] = 0;
+        s->serial[slot] = s->last = s->last % 0xffffffu + 1;
+    }
+    s->passes[slot] |= 1u << pass;
+}
+
+/* Once per engine frame, before mp_pause_models_step. failed: slots whose
+ * check, and so their recording, was not complete. prepared, full: as they are
+ * in MPPauseModels. seen: slots drawn in the last frame. may: a full model may be
+ * taken down. answer: for each slot, the serial of its last recording x 4 + 1
+ * ready, 2 refused, 3 to be taken down again. Returns 1 when all records are to be dropped. */
+static inline unsigned mp_pause_still_step(MPPauseStill* s, unsigned paused, unsigned failed, unsigned prepared, unsigned full, unsigned seen, unsigned may, const unsigned* answer)
+{
+    s->solid = s->finished = s->again = 0;
+    if (!paused) {
+        unsigned any = s->begun | s->waiting | s->ready | s->refused;
+        s->begun = s->waiting = s->ready = s->refused = 0;
+        return any != 0;
+    }
+    s->waiting &= ~failed;
+    s->ready &= ~failed;
+    s->refused &= ~failed;
+    for (unsigned i = 0; i < MP_PAUSE_SLOTS; ++i) {
+        if (!(s->waiting >> i & 1) || answer[i] >> 2 != s->serial[i]) continue;
+        s->waiting &= ~(1u << i);
+        if ((answer[i] & 3) == 1) s->ready |= 1u << i;
+        if ((answer[i] & 3) == 2) s->refused |= 1u << i;
+        if ((answer[i] & 3) == 3) s->again |= 1u << i;
+    }
+    s->finished = s->begun;
+    s->begun = 0;
+    s->ready &= ~s->finished;
+    s->refused &= ~s->finished;
+    s->waiting |= s->finished & ~failed; /* what a failed check took down has parts missing */
+    /* Nothing of it was drawn, or its check never passed. */
+    s->refused |= prepared & ~full & ~(s->waiting | s->ready | s->again);
+    unsigned next = may && !s->waiting ? full & seen & MP_PAUSE_ALL & ~(s->ready | s->refused) : 0;
+    for (unsigned i = 0; next && !s->solid; ++i)
+        if (next >> i & 1) s->solid = i + 1;
+    return 0;
+}
+
+/* How many of its checks a frame may have: each takes a model down, and there
+ * is room for JOBS that are not recorded yet. */
+static inline unsigned mp_pause_still_room(const MPPauseStill* s, unsigned checked, unsigned jobs)
+{
+    unsigned busy = s->waiting | checked, n = 0;
+    for (; busy; busy &= busy - 1) ++n;
+    return n < jobs;
 }
 #endif

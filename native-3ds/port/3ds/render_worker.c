@@ -9,7 +9,7 @@
  * async mode queues immutable draws, with a CPU-consumption fence at End.
  * Native linear buffers keep their independent existing GPU lifetime. */
 enum { JOB_BEGIN, JOB_END, JOB_DRAW, JOB_EFB, JOB_DIRTY, JOB_INVALIDATE,
-       JOB_VISIBILITY, JOB_COUNTS, JOB_BENCHMARK, JOB_STEREO, JOB_CHECKED, JOB_HOLD };
+       JOB_VISIBILITY, JOB_COUNTS, JOB_BENCHMARK, JOB_STEREO, JOB_CHECKED, JOB_HOLD, JOB_STILL };
 #define JOB_CAPACITY 256
 #define ARENA_CAPACITY (4*1024*1024)
 #define SOURCE_CAPACITY (4*1024*1024)
@@ -65,6 +65,7 @@ u64 mp_render_worker_source_copied_bytes,mp_render_worker_source_hit_bytes;
 extern void mp_renderer_impl_begin(void), mp_renderer_impl_end(void), mp_renderer_impl_exit(void);
 extern void mp_renderer_impl_submit(const void*, unsigned, const void*);
 extern void mp_renderer_impl_efb_copy(const u32*);
+extern void mp_renderer_impl_still(const void*);
 extern void mp_renderer_impl_texture_dirty(unsigned, unsigned, unsigned);
 extern void mp_renderer_impl_texture_warm(const u32*);
 extern void mp_renderer_impl_texture_invalidate(void), mp_renderer_impl_frame_texture_visibility(void);
@@ -105,6 +106,7 @@ static void execute(const RenderJob *q) {
         if(q->snapshot) draw_snapshot(q->snapshot);
         else mp_renderer_impl_submit(q->input, q->a, q->state);
         break;
+    case JOB_STILL: mp_renderer_impl_still(q->input); break;
     case JOB_EFB: mp_renderer_impl_efb_copy(q->input); break;
     case JOB_DIRTY: mp_renderer_impl_texture_dirty(q->a, q->b, q->c); break;
     case JOB_INVALIDATE: mp_renderer_impl_texture_invalidate(); break;
@@ -384,6 +386,8 @@ void mp_native_render_stereo(unsigned depth) {
  * held back is the one being drawn (pause_models.c, stadium_screen.c). */
 void mp_native_render_check_done(void) { dispatch((RenderJob){.kind=JOB_CHECKED},asynchronous()); }
 void mp_native_render_hold_frame(void) { dispatch((RenderJob){.kind=JOB_HOLD},asynchronous()); }
+/* Recording and replaying a model that stands still (still_draw.h). */
+void mp_native_still(const void *request) { dispatch((RenderJob){.kind=JOB_STILL,.input=request},0); }
 void mp_renderer_counts(unsigned *vertices, unsigned *draws) {
     dispatch((RenderJob){.kind=JOB_COUNTS,.out_a=vertices,.out_b=draws},0);
 }

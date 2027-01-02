@@ -90,6 +90,12 @@ def main():
     with shader_c.open('a') as source:
         source.write('const unsigned char mp_dual_shader[] __attribute__((aligned(4)))={'+
                      ','.join(str(b) for b in dual_blob)+'};\nconst unsigned mp_dual_shader_size='+str(len(dual_blob))+';\n')
+    still_shader=out/'still.shbin' # fighters in a pause (still_draw.h)
+    run([ROOT/'.toolchain/bin'/('picasso'+EXE),'-o',still_shader,ROOT/'port/3ds/still.v.pica'])
+    still_blob=still_shader.read_bytes()
+    with shader_c.open('a') as source:
+        source.write('const unsigned char mp_still_shader[] __attribute__((aligned(4)))={'+
+                     ','.join(str(b) for b in still_blob)+'};\nconst unsigned mp_still_shader_size='+str(len(still_blob))+';\n')
     # Clamped materials use separate programs: normal paths are byte-identical.
     for name,stem in [('base','vertex'),('dual','vertex-dual'),('stereo','vertex-stereo'),('dual_stereo','vertex-dual-stereo')]:
         binary=out/f'{stem}-clamped.shbin'

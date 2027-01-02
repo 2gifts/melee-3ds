@@ -1,0 +1,69 @@
+; Models that stand still: world positions, baked light (port/engine/still_mesh.h).
+; v0 position (w=1), v1 texture coordinate, v2 colour, v3 normal; w: which highlights reach it (bits).
+.fvec clip[4], texture[2], eye, unit, gain, ambient, scale, bias, half[2], falloff[2], tint[2]
+; The same constants, in the same register, as the other programs.
+.constf constants(0.0,1.0,0.000000000001,2.0)
+.bool reflection, highlight, second
+.alias zeros constants.xxxx
+.alias ones constants.yyyy
+.out outpos position
+.out outcolor color
+.out outtex texcoord0
+.proc main
+    dp4 r11.x, clip[0], v0
+    dp4 r11.y, clip[1], v0
+    dp4 r11.z, clip[2], v0
+    dp4 r11.w, clip[3], v0
+    ifu reflection
+        mul r2.xyz, unit.yyyy, v3
+        mov r2.w, ones
+        dp4 outtex.x, texture[0], r2
+        dp4 outtex.y, texture[1], r2
+    .else
+        mul r1.xy, texture[0], v1
+        add outtex.xy, texture[1], r1
+    .end
+    mov outtex.zw, constants.xxxy
+    ifu highlight
+        mul r2.xyz, unit.yyyy, v3
+        mov r4, ambient
+        mov r6.x, v3.w
+        mov r5.x, ones
+        ifu second
+            mov r7.x, constants.w
+            sge r6.y, r6.x, r7.x
+            mad r6.x, -r6.y, constants.w, r6.x
+            dp3 r5.y, half[1], r2
+            max r5.y, zeros, r5.y
+            mul r5.y, r5.y, r6.y
+            mul r5.z, r5.y, r5.y
+            dp3 r5.w, falloff[1], r5
+            rcp r5.w, r5.w
+            mul r5.w, r5.w, r5.z
+            mad r4.xyz, r5.w, tint[1], r4
+        .end
+        dp3 r5.y, half[0], r2
+        max r5.y, zeros, r5.y
+        mul r5.y, r5.y, r6.x
+        mul r5.z, r5.y, r5.y
+        dp3 r5.w, falloff[0], r5
+        rcp r5.w, r5.w
+        mul r5.w, r5.w, r5.z
+        mad r4.xyz, r5.w, tint[0], r4
+        min r4, ones, r4
+        mul r8, unit.xxxx, v2
+        mad r8, r4, gain, r8
+        min r8, ones, r8
+        mul r8, scale, r8
+        add outcolor, bias, r8
+    .else
+        mul outcolor, unit.xxxx, v2
+    .end
+    mov r6, eye
+    add r12.x, r11.w, r6.y
+    mul r12.y, r11.w, r6.z
+    max r12.x, r12.x, r12.y
+    mad r11.y, r6.x, r12.x, r11.y
+    mov outpos, r11
+    end
+.end

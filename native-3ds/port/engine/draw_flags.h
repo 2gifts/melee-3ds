@@ -17,6 +17,10 @@
 #define MP_DRAW_GHOST_FADE 0xc0000u
 #define MP_DRAW_GHOST 0xc0000u
 
+/* mp_gx_still: a model that stands still (port/3ds/still_draw.h). */
+#define MP_STILL_JOBS 3 /* models that can be on their way to a record at once */
+enum { MP_STILL_RECORD=1, MP_STILL_RECORD_END, MP_STILL_RECORDED, MP_STILL_REPLAY, MP_STILL_CLEAR };
+
 /* MPGPUUniforms.texgen_mode: nonzero enables renderer texgen. */
 #define MP_TEXGEN_ENABLED 32u
 #define MP_TEXGEN_SOURCE(mode) ((mode)&3u) /* 0 texture coordinate, 1 normal, 2 position */

@@ -6,6 +6,7 @@
 #include <melee/ft/ftparts.h>
 #include <melee/ft/types.h>
 #include <melee/gm/gm_1A45.h>
+#include <sysdolphin/baselib/cobj.h>
 #include <sysdolphin/baselib/dobj.h>
 #include <sysdolphin/baselib/gobj.h>
 #include <sysdolphin/baselib/jobj.h>
@@ -22,11 +23,19 @@
  * with a flag that makes the renderer stop before the GPU would draw them:
  * what is left is that they are in its caches.
  *
+ * A full model costs about four times a low-poly one, too much for four at 60
+ * frames a second. As nobody moves in a pause, its draws are copied during its
+ * check, made into a record in spare time, and all that is ever shown of it
+ * comes from there (port/3ds/still_draw.h). If it cannot be recorded it is
+ * drawn the long way.
+ *
  * The fade keeps one model solid and draws the other over it with a changing
  * opacity: first its depth alone, so that only its front shows, then its
  * colours. At each pixel the nearer model shows, so the full one cannot cover
  * all of low poly by fading in: low poly has to fade out as well. Drawing only: no game state is read by this but the pause. */
 extern void mp_gx_ghost(unsigned mode, unsigned cost);
+extern void mp_gx_still(unsigned op, unsigned slot, unsigned serial, const float* view);
+extern unsigned mp_platform_still_state(unsigned slot); /* port/3ds/still_draw.h */
 extern unsigned mp_platform_pause_pace(const unsigned* request); /* port/3ds/pause_pace_log.h */
 extern unsigned mp_platform_ticks(void);
 extern unsigned mp_platform_prepare_missed(unsigned slot); /* checks the renderer left out */
@@ -47,6 +56,8 @@ static unsigned checks_drawn, last_check[MP_PAUSE_SLOTS], missed_before[MP_PAUSE
 static unsigned budget, prepare_ticks, prepare_cost; /* the totals of this thread */
 volatile unsigned mp_pause_models_forget; /* development: prepare everyone again */
 static MPPauseModels state;
+volatile unsigned mp_pause_still_enable = 1; /* development: 0 keeps drawing the full models the long way */
+static MPPauseStill still;
 /* Pokemon Stadium's big screen shows the match as the pause began, in low poly
  * (stadium_screen.c). Slots that are in that picture: once all have their full
  * model it is taken again. The pause camera may have left some of them. */
@@ -56,7 +67,7 @@ static unsigned spent, counted[PASSES]; /* in this frame: cost, and parts seen i
 
 /* Models prepared before in this match. They are most likely still cached: a
  * check will do. Only those that failed it are charged in full again. */
-typedef struct { const void *parts, *hat; int kind, costume, hat_kind; } Model;
+typedef struct { const void* joint; int kind, costume, hat, hat_kind; } Model; /* those of one kind and costume share a file */
 enum { MODELS = 12, KNOWN_SHARE = 8, MAX_PARTS = 256 };
 static Model known[MODELS];
 static unsigned known_next;
@@ -66,6 +77,23 @@ int mp_pause_models_full(int slot, int second)
 {
     return !mp_pause_models_enable || mp_pause_shot_saving() ||
            mp_pause_models_phase(&state, (unsigned) slot + (second ? MP_PAUSE_PLAYERS : 0)) >= MP_PAUSE_OUT;
+}
+
+static void still_tick(int paused, unsigned failed)
+{
+    static const float nowhere[12];
+    unsigned answer[MP_PAUSE_SLOTS] = {0}, ready = still.ready, refused = still.refused;
+    for (unsigned i = 0; i < MP_PAUSE_SLOTS; ++i)
+        if (still.waiting >> i & 1) answer[i] = mp_platform_still_state(i);
+    if (mp_pause_still_step(&still, paused && mp_pause_still_enable, failed, state.prepared, state.full, state.seen, !mp_pause_shot_saving(), answer))
+        mp_gx_still(MP_STILL_CLEAR, 0, 0, nowhere);
+    for (unsigned i = 0; i < MP_PAUSE_SLOTS; ++i)
+        if (still.finished >> i & 1) mp_gx_still(MP_STILL_RECORDED, i * PASSES, still.serial[i], nowhere);
+    state.prepared &= ~(still.again & ~state.full);
+    state.recorded = mp_pause_still_enable ? still.ready | still.refused : MP_PAUSE_ALL;
+    state.room = !mp_pause_still_enable || mp_pause_still_room(&still, state.checked | state.checking, MP_STILL_JOBS);
+    if (still.ready != ready || still.refused != refused)
+        OSReport("Pause models: recorded %x, refused %x\n", still.ready, still.refused);
 }
 
 /* Once per engine frame, between frames (pause_shot.c). */
@@ -97,8 +125,12 @@ void mp_pause_models_tick(void)
         else passed |= 1u << i;
         missed_before[i] = missed;
     }
+    /* A picture ends the checks without an answer, so their recordings may be
+     * incomplete. */
+    unsigned force = mp_pause_shot_saving() || !mp_pause_models_enable;
+    still_tick(paused, force ? failed | ((state.checked | state.checking) & ~passed) : failed);
     mp_pause_models_step(&state, paused, (unsigned) mp_camera_pause_focus(),
-                         mp_pause_shot_saving() || !mp_pause_models_enable, mp_pause_models_fade, passed, failed);
+                         force, mp_pause_models_fade, passed, failed);
     for (unsigned i = 0; i < MP_PAUSE_SLOTS; ++i) {
         fading |= (unsigned) (state.frame[i] != 0) << i;
         was_fading |= (unsigned) (old.frame[i] != 0) << i;
@@ -109,7 +141,7 @@ void mp_pause_models_tick(void)
         picture_due = 0;
         mp_stadium_screen_retake();
     }
-    unsigned request[4] = {paused, (unsigned) ((state.preparing | state.checking | state.checked) != 0) | (unsigned) (fading != 0) << 1, prepare_ticks, prepare_cost};
+    unsigned request[4] = {paused, (unsigned) ((state.preparing | state.checking | state.checked | still.waiting) != 0) | (unsigned) (fading != 0) << 1, prepare_ticks, prepare_cost};
     budget = mp_platform_pause_pace(request);
     if (mp_pause_models_budget) budget = mp_pause_models_budget;
 }
@@ -156,6 +188,48 @@ static void display(Fighter* fp, HSD_JObj* jobj, MtxPtr vmtx, int pass)
     HSD_JObjDispAll(jobj, vmtx, HSD_GObj_80390EB8(pass), 0);
     if (ftData_UnkMtxFunc0[fp->kind] != NULL) ftData_UnkMtxFunc0[fp->kind](fp->gobj, pass, vmtx);
 }
+static const float* view_of(MtxPtr vmtx)
+{
+    return (const float*) (vmtx != NULL ? vmtx : HSD_CObjGetCurrent()->view_mtx);
+}
+/* The same, taken down to be recorded. */
+static void display_taken(unsigned slot, Fighter* fp, HSD_JObj* jobj, MtxPtr vmtx, int pass)
+{
+    if (!mp_pause_still_enable) {
+        display(fp, jobj, vmtx, pass);
+        return;
+    }
+    mp_pause_still_take(&still, slot, pass);
+    mp_gx_still(MP_STILL_RECORD, slot * PASSES + pass, still.serial[slot], view_of(vmtx));
+    display(fp, jobj, vmtx, pass);
+    mp_gx_still(MP_STILL_RECORD_END, slot * PASSES + pass, still.serial[slot], view_of(vmtx));
+}
+/* The full model from its record. 0: there is none. */
+static int replay(unsigned slot, MtxPtr vmtx, int pass)
+{
+    if (!(still.ready >> slot & still.passes[slot] >> pass & 1)) return 0;
+    mp_gx_still(MP_STILL_REPLAY, slot * PASSES + pass, still.serial[slot], view_of(vmtx));
+    return 1;
+}
+/* Is there no low-poly model to fade from? */
+static int one_model(const Fighter* fp)
+{
+    return fp->is_metal || fp->x2226_b5 || fp->x2227_b3 || fp->x5AC.xC[1] == NULL;
+}
+
+/* In place of drawing a fighter's solid model in render pass PASS: from its
+ * record, or taking it down. 0 if it is to be drawn as always. */
+int mp_pause_models_still(Fighter* fp, HSD_JObj* jobj, MtxPtr vmtx, int pass)
+{
+    unsigned slot = fp->player_id, phase;
+    if (!mp_performance_pause_models() || slot >= MP_PAUSE_PLAYERS || pass < 0 || pass >= PASSES) return 0;
+    if (fp->x221F_b4) slot += MP_PAUSE_PLAYERS;
+    phase = mp_pause_models_phase(&state, slot);
+    if (phase >= MP_PAUSE_OUT && replay(slot, vmtx, pass)) return 1;
+    if (!(phase == MP_PAUSE_FULL && still.solid == slot + 1) && !(phase == MP_PAUSE_CHECK && one_model(fp))) return 0;
+    display_taken(slot, fp, jobj, vmtx, pass);
+    return 1;
+}
 
 /* After a fighter's solid model was drawn in render pass PASS, with the same
  * arguments: whatever its other model is due in this frame. */
@@ -170,14 +244,14 @@ void mp_pause_models_draw(Fighter* fp, HSD_JObj* jobj, MtxPtr vmtx, int pass)
     state.seen |= 1u << slot;
     phase = mp_pause_models_phase(&state, slot);
     if (phase == MP_PAUSE_FULL || mp_pause_shot_saving()) return; /* a picture has full models at once */
-    if (fp->is_metal || fp->x2226_b5 || fp->x2227_b3 || fp->x5AC.xC[1] == NULL) {
+    if (one_model(fp)) {
         state.drawn |= 1u << slot; /* there is nothing to check */
         return;
     }
 
     Model model;
     memset(&model, 0, sizeof(model));
-    model.parts = fp->dobj_list.data;
+    model.joint = fp->x108_costume_joint;
     model.kind = fp->kind;
     model.costume = fp->x619_costume_id;
     const DObjList* lists[2] = {&fp->dobj_list, NULL};
@@ -187,7 +261,7 @@ void mp_pause_models_draw(Fighter* fp, HSD_JObj* jobj, MtxPtr vmtx, int pass)
     } else if (fp->kind == Ft_Kind_Purin && fp->u.pr.x223C != NULL) {
         lists[1] = &fp->u.pr.x2240;
     }
-    if (lists[1] != NULL) model.hat = lists[1]->data;
+    model.hat = lists[1] != NULL;
     int familiar = is_known(&model);
     if (!familiar) state.unknown |= 1u << slot;
     /* A fading model comes after the cut-out parts of the solid one, as its
@@ -223,11 +297,12 @@ void mp_pause_models_draw(Fighter* fp, HSD_JObj* jobj, MtxPtr vmtx, int pass)
         }
         wanted[i] = part >= state.part && part < state.next;
     }
+    /* A check is of the whole model, as that is what is recorded. */
     for (unsigned i = 0; i < count; ++i)
-        if (!wanted[i]) parts[i]->flags |= DOBJ_HIDDEN;
+        if (!wanted[i] && phase != MP_PAUSE_CHECK) parts[i]->flags |= DOBJ_HIDDEN;
     if (phase == MP_PAUSE_CHECK) {
         mp_gx_ghost(MP_DRAW_GHOST_PREPARE | MP_DRAW_GHOST_CHECK | slot << MP_DRAW_GHOST_CHECK_SLOT, 0);
-        display(fp, jobj, vmtx, pass);
+        display_taken(slot, fp, jobj, vmtx, pass);
         mp_gx_ghost(0, 0);
         last_check[slot] = ++checks_drawn;
         state.drawn |= 1u << slot;
@@ -243,12 +318,11 @@ void mp_pause_models_draw(Fighter* fp, HSD_JObj* jobj, MtxPtr vmtx, int pass)
         if (pass == PASSES - 1 && state.next == MP_PAUSE_PARTS_DONE && share == 1)
             known[known_next++ % MODELS] = model;
     } else {
-        mp_gx_ghost(MP_DRAW_GHOST_DEPTH, 0);
-        display(fp, jobj, vmtx, 0);
-        display(fp, jobj, vmtx, 1);
-        mp_gx_ghost(MP_DRAW_GHOST_FADE | mp_pause_models_opacity(&state, slot) << 24, 0);
-        display(fp, jobj, vmtx, 0);
-        display(fp, jobj, vmtx, 1);
+        for (int color = 0; color < 2; ++color) {
+            mp_gx_ghost(color ? MP_DRAW_GHOST_FADE | mp_pause_models_opacity(&state, slot) << 24 : MP_DRAW_GHOST_DEPTH, 0);
+            for (int i = 0; i < 2; ++i)
+                if (other || !replay(slot, vmtx, i)) display(fp, jobj, vmtx, i);
+        }
         mp_gx_ghost(0, 0);
     }
     ftParts_800750C8(fp, other, 0);

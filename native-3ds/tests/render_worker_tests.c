@@ -86,6 +86,7 @@ void mp_renderer_impl_submit(const void *p,unsigned n,const void *state) {
     for(unsigned i=0;i<n;++i) assert(values[i]==draws*101+i);
     check(2); ++draws;
 }
+void mp_renderer_impl_still(const void *request){(void)request;}
 void mp_renderer_impl_efb_copy(const u32 *p) { assert(p[0]==0x12345678); check(3); }
 void mp_renderer_impl_texture_dirty(unsigned a,unsigned b,unsigned c) {
     if(async_test) {

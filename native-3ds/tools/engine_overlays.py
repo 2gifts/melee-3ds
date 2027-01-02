@@ -549,10 +549,16 @@ unsigned mp_bottom_css(unsigned slot)
         # The full model of a pause comes in over the low-poly one (pause_models.c).
         old='        HSD_JObjDispAll(GET_JOBJ(gobj), mtx, HSD_GObj_80390EB8(arg1), 0);\n'
         assert changed.count(old)==1
-        changed=changed.replace(old,old+'''        {
-            extern void mp_pause_models_draw(Fighter*, HSD_JObj*, MtxPtr, int);
-            mp_pause_models_draw(fighter, GET_JOBJ(gobj), mtx, arg1);
+        hat='''        if (ftData_UnkMtxFunc0[fighter->kind] != NULL) {
+            ftData_UnkMtxFunc0[fighter->kind](gobj, arg1, mtx);
         }
+'''
+        assert changed.count(old+hat)==1
+        changed=changed.replace(old+hat,'''        extern int mp_pause_models_still(Fighter*, HSD_JObj*, MtxPtr, int);
+        extern void mp_pause_models_draw(Fighter*, HSD_JObj*, MtxPtr, int);
+        if (!mp_pause_models_still(fighter, GET_JOBJ(gobj), mtx, arg1)) {
+'''+old+hat+'''        }
+        mp_pause_models_draw(fighter, GET_JOBJ(gobj), mtx, arg1);
 ''')
         # Fighters the 4:3 view rejects but the widened one shows (wide_fighter.c).
         for old,new in (('    if (!fp->x221F_b3 && ftLib_80086A8C(gobj)) {','''    extern bool mp_wide_fighter_begin(HSD_GObj*);
