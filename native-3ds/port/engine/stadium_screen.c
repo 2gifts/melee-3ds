@@ -16,14 +16,17 @@
  *
  * A pause stops the pictures, as it stops the stage. But it also brings the
  * fighters' full models (performance.c), so its first drawn frame gives one
- * more picture, which then stays until the game goes on. The pause camera has
+ * more picture, and another follows once those models are there (pause_models.c).
+ * That stays until the game goes on. The pause camera has
  * already moved by then, so that one frame is drawn from where the camera was
  * in the last game step before it (mp_stadium_screen_step). Not in the last
  * drawn frame: several steps can pass between two of those, and the crop of
  * the close-up is always the last step's. The game sets its camera object
  * again whenever it draws, so the old view goes in right after that
  * (mp_stadium_screen_camera), and the pause camera is put back once the
- * picture is taken.
+ * picture is taken. That frame is for the big screen alone and is not shown:
+ * a picture is only on the big screen in the frame after it, so this one still
+ * has the last live picture there, from up to 30 frames before the pause.
  *
  * With 3D on, the world is drawn slightly narrower to cover the edges of both
  * eyes (display.c). The copied rectangle is narrowed with it, so a picture
@@ -31,7 +34,9 @@
  *
  * The view of the whole stage shows the screen itself, with the picture before
  * it, and so on. That depth is free: one capture copies one finished frame,
- * whatever is on it.
+ * whatever is on it. But it would make the second picture of a pause move: each
+ * picture in it would be one older. So the pause has a memory of its own, and
+ * both its pictures are drawn with the same last live one on the screen.
  *
  * An image is only shown once the current view has been captured. Until then
  * the big screen keeps its previous picture; the original shows whatever the
@@ -73,6 +78,9 @@ enum { LATE_FRAMES = 4, ON_TIME_FRAMES = 60, ON_TIME_FRAMES_TOP = 300 };
  * first, as its text may only be complete after the next game step. */
 enum { TEXT_INTERVAL = 3, TEXT_FIRST = 2 };
 
+/* The whole view has 640x406 pixels of memory and uses 160x102 (grpstadium.c). */
+enum { WHOLE_WIDTH = 160, SPARE_OFFSET = 0x20000 };
+
 typedef struct StadiumScreenLoad {
     unsigned history; /* one bit per drawn frame: was it late? */
     int level;
@@ -86,18 +94,27 @@ extern unsigned mp_platform_frame_draws(void);
 extern unsigned mp_platform_frame_slow(void);
 extern int mp_performance_match_paused(void);
 extern float mp_display_stereo_margin(void);
+extern void mp_gx_hold_frame(void);
 
 static int captured; /* the current view has a picture */
 static int since;    /* drawn frames since that picture */
 static int text_new;   /* frames that still redraw the text at once */
 static int text_since; /* drawn frames since the text was redrawn */
 static StadiumScreenLoad load;
+int mp_stadium_live; /* development: the big screen is in a live view */
 static int pause_captured; /* this pause has its picture */
+static int retaken; /* it has the full models */
 
 typedef struct StadiumScreenView {
     Vec3 eye, interest;
     float fov, near, far;
 } StadiumScreenView;
+
+/* The two live views and where their pictures go; in a pause, to SPARE. */
+static struct { HSD_ImageDesc* image; void* home; } views[2];
+static void* spare;
+static HSD_ImageDesc* pause_image; /* the view of this pause's picture, */
+static void* behind;               /* and the live picture that is in it */
 
 static StadiumScreenView step_view; /* the last game step before a pause */
 static int step_known;
@@ -186,10 +203,13 @@ void mp_stadium_screen_step(const Vec3* eye, const Vec3* interest, float fov,
  * a live view, so the first frame of a pause will be captured. */
 void mp_stadium_screen_frame(int live)
 {
+    mp_stadium_live = live;
     moved_camera = NULL;
     move_camera = 0;
     if (!mp_performance_match_paused()) {
         pause_captured = 0;
+        retaken = 0;
+        pause_image = NULL;
     } else if (live && !pause_captured && step_known) {
         move_camera = 1;
     }
@@ -204,6 +224,22 @@ void mp_stadium_screen_camera(HSD_CObj* camera)
         view_get(camera, &pause_view);
         view_set(camera, &step_view);
         moved_camera = camera;
+        if (pause_image != NULL) {
+            pause_image->image_ptr = behind;
+        }
+        mp_gx_hold_frame();
+    }
+}
+
+/* The full models are there, or are about to be as a pause picture is taken.
+ * This pause's picture was taken with the low-poly models, so take it again
+ * from the same place, once. The player may
+ * have moved the camera since, so the frame it takes is not shown. */
+void mp_stadium_screen_retake(void)
+{
+    if (pause_captured && !retaken) {
+        pause_captured = 0;
+        retaken = 1;
     }
 }
 
@@ -211,6 +247,7 @@ void mp_stadium_screen_camera(HSD_CObj* camera)
 void mp_stadium_screen_begin(void)
 {
     memset(&load, 0, sizeof(load));
+    mp_stadium_live = pause_captured = retaken = 0;
 }
 
 /* The big screen changes mode. */
@@ -253,13 +290,32 @@ int mp_stadium_screen_due(int taken)
     return !taken;
 }
 
+/* The other memory of a view: its own, or the spare one. */
+static void* other_memory(const HSD_ImageDesc* image)
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        if (views[i].image == image && spare != NULL) {
+            return image->image_ptr == spare ? views[i].home : spare;
+        }
+    }
+    return image->image_ptr;
+}
+
 /* Give a live view its size, and black instead of unwritten memory. The image
  * was allocated for the original size, so it must not grow. */
 void mp_stadium_screen_image(HSD_ImageDesc* image, int width, int height)
 {
+    int view = width == WHOLE_WIDTH ? 0 : 1;
     image->width = width;
     image->height = height;
     if (image->image_ptr != NULL) {
+        views[view].image = image;
+        views[view].home = image->image_ptr;
+        if (view == 0) {
+            /* What the whole view does not need of its original size. */
+            spare = (char*) image->image_ptr + SPARE_OFFSET;
+        }
         memset(image->image_ptr, 0,
                GXGetTexBufferSize(width, height, image->format, 0, 0));
     }
@@ -270,14 +326,24 @@ void mp_stadium_screen_image(HSD_ImageDesc* image, int width, int height)
 void mp_stadium_screen_capture(HSD_ImageDesc* image, int x, int y, int width,
                                int height, int transforming)
 {
+    void* memory = image->image_ptr;
     if (mp_performance_match_paused()) {
         pause_captured = 1;
+        if (pause_image == NULL && captured) {
+            pause_image = image;
+            behind = image->image_ptr;
+        }
+        memory = other_memory(image);
     } else {
         int interval =
             picture_interval(&load, mp_platform_frame_slow(),
                              mp_platform_frame_draws(), transforming);
-        if (captured && ++since < interval) {
+        int after_pause = spare != NULL && image->image_ptr == spare;
+        if (captured && ++since < interval && !after_pause) {
             return;
+        }
+        if (after_pause) {
+            memory = other_memory(image);
         }
     }
     since = 0;
@@ -290,7 +356,8 @@ void mp_stadium_screen_capture(HSD_ImageDesc* image, int x, int y, int width,
     GXSetTexCopySrc(x, y, width, height);
     GXSetTexCopyDst(image->width, image->height, image->format, GX_FALSE);
     mp_gx_copy_mode(4); /* a picture: the 4:3 view, averaged */
-    GXCopyTex(image->image_ptr, GX_FALSE);
+    image->image_ptr = memory;
+    GXCopyTex(memory, GX_FALSE);
     mp_gx_copy_mode(0);
     GXPixModeSync();
     GXInvalidateTexAll();

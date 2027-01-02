@@ -41,6 +41,9 @@ enum{GXOP_WRAP=1,GXOP_BYTES,GXOP_FRAME_END,GXOP_STEREO,GXOP_LIST,GXOP_LIST_INLIN
     GXOP_mp_gx_copy_clear_only,
     GXOP_mp_gx_display_width,
     GXOP_mp_gx_camera_convergence,
+    GXOP_mp_gx_ghost,
+    GXOP_mp_gx_still,
+    GXOP_mp_gx_hold_frame,
     GXOP_mp_gx_texture_mips,
     GXOP_GXBegin,
     GXOP_GXClearVtxDesc,
@@ -139,6 +142,9 @@ void gxr_mp_gx_copy_clear_only(void*dest,int clear);
 void gxr_GXDrawDone(void);
 void gxr_mp_gx_display_width(unsigned width);
 void gxr_mp_gx_camera_convergence(float convergence);
+void gxr_mp_gx_ghost(unsigned mode,unsigned cost);
+void gxr_mp_gx_still(unsigned op,unsigned slot,unsigned serial,const float*view);
+void gxr_mp_gx_hold_frame(void);
 void gxr_mp_gx_texture_mips(unsigned enable);
 unsigned gxr_mp_gx_left_capture(unsigned enabled);
 void gxr_GXBegin(GXPrimitive type,GXVtxFmt fmt,u16 nverts);
@@ -263,6 +269,9 @@ void gxr_GXInitLightSpot(GXLightObj*o,float cutoff,GXSpotFn kind);
 #define GXDrawDone gxr_GXDrawDone
 #define mp_gx_display_width gxr_mp_gx_display_width
 #define mp_gx_camera_convergence gxr_mp_gx_camera_convergence
+#define mp_gx_ghost gxr_mp_gx_ghost
+#define mp_gx_still gxr_mp_gx_still
+#define mp_gx_hold_frame gxr_mp_gx_hold_frame
 #define mp_gx_texture_mips gxr_mp_gx_texture_mips
 #define mp_gx_left_capture gxr_mp_gx_left_capture
 #define GXBegin gxr_GXBegin
@@ -568,6 +577,24 @@ void mp_gx_camera_convergence(float convergence){
     unsigned gx_words=2;u32*gx_r=gx_fifo_begin(gx_words);
     memcpy(&gx_r[1],&convergence,4);
     gx_fifo_end(gx_r,GXOP_mp_gx_camera_convergence,gx_words);
+}
+void mp_gx_ghost(unsigned mode,unsigned cost){
+    if(!mp_gx_async){gxr_mp_gx_ghost(mode,cost);return;}
+    unsigned gx_words=3;u32*gx_r=gx_fifo_begin(gx_words);
+    gx_r[1]=(u32)mode;gx_r[2]=(u32)cost;
+    gx_fifo_end(gx_r,GXOP_mp_gx_ghost,gx_words);
+}
+void mp_gx_still(unsigned op,unsigned slot,unsigned serial,const float*view){
+    if(!mp_gx_async){gxr_mp_gx_still(op,slot,serial,view);return;}
+    unsigned gx_words=4+(12);u32*gx_r=gx_fifo_begin(gx_words);
+    gx_r[1]=(u32)op;gx_r[2]=(u32)slot;gx_r[3]=(u32)serial;memcpy(&gx_r[4],view,(12)*4);
+    gx_fifo_end(gx_r,GXOP_mp_gx_still,gx_words);
+}
+void mp_gx_hold_frame(void){
+    if(!mp_gx_async){gxr_mp_gx_hold_frame();return;}
+    unsigned gx_words=1;u32*gx_r=gx_fifo_begin(gx_words);
+    
+    gx_fifo_end(gx_r,GXOP_mp_gx_hold_frame,gx_words);
 }
 void mp_gx_texture_mips(unsigned enable){
     if(!mp_gx_async){gxr_mp_gx_texture_mips(enable);return;}
@@ -895,6 +922,9 @@ static void gx_replay_generated(unsigned op,const u32*r){
     case GXOP_mp_gx_copy_clear_only:gxr_mp_gx_copy_clear_only((void*)r[1],(int)r[2]);break;
     case GXOP_mp_gx_display_width:gxr_mp_gx_display_width((unsigned)r[1]);break;
     case GXOP_mp_gx_camera_convergence:gxr_mp_gx_camera_convergence(gx_fifo_float(r[1]));break;
+    case GXOP_mp_gx_ghost:gxr_mp_gx_ghost((unsigned)r[1],(unsigned)r[2]);break;
+    case GXOP_mp_gx_still:gxr_mp_gx_still((unsigned)r[1],(unsigned)r[2],(unsigned)r[3],(void*)&r[4]);break;
+    case GXOP_mp_gx_hold_frame:gxr_mp_gx_hold_frame();break;
     case GXOP_mp_gx_texture_mips:gxr_mp_gx_texture_mips((unsigned)r[1]);break;
     case GXOP_GXBegin:gxr_GXBegin((GXPrimitive)r[1],(GXVtxFmt)r[2],(u16)r[3]);break;
     case GXOP_GXClearVtxDesc:gxr_GXClearVtxDesc();break;

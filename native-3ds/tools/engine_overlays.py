@@ -538,14 +538,28 @@ unsigned mp_bottom_css(unsigned slot)
         contents=source.read_text(encoding='utf-8')
         old='            ftParts_800750C8(fighter, 2, 0);\n            ftParts_800750C8(fighter, 0, 1);'
         assert contents.count(old)==1
-        changed=contents.replace(old,'''            extern int mp_performance_fighter_low_poly(int slot);
+        changed=contents.replace(old,'''            extern int mp_performance_fighter_low_poly(int slot, int second);
             ftParts_800750C8(fighter, 2, 0);
-            if (mp_performance_fighter_low_poly(fighter->player_id) && fighter->x5AC.xC[1] != NULL) {
+            if (mp_performance_fighter_low_poly(fighter->player_id, fighter->x221F_b4) && fighter->x5AC.xC[1] != NULL) {
                 ftParts_800750C8(fighter, 0, 0);
                 ftParts_800750C8(fighter, 1, 1);
             } else {
                 ftParts_800750C8(fighter, 0, 1);
             }''')
+        # The full model of a pause comes in over the low-poly one (pause_models.c).
+        old='        HSD_JObjDispAll(GET_JOBJ(gobj), mtx, HSD_GObj_80390EB8(arg1), 0);\n'
+        assert changed.count(old)==1
+        hat='''        if (ftData_UnkMtxFunc0[fighter->kind] != NULL) {
+            ftData_UnkMtxFunc0[fighter->kind](gobj, arg1, mtx);
+        }
+'''
+        assert changed.count(old+hat)==1
+        changed=changed.replace(old+hat,'''        extern int mp_pause_models_still(Fighter*, HSD_JObj*, MtxPtr, int);
+        extern void mp_pause_models_draw(Fighter*, HSD_JObj*, MtxPtr, int);
+        if (!mp_pause_models_still(fighter, GET_JOBJ(gobj), mtx, arg1)) {
+'''+old+hat+'''        }
+        mp_pause_models_draw(fighter, GET_JOBJ(gobj), mtx, arg1);
+''')
         # Fighters the 4:3 view rejects but the widened one shows (wide_fighter.c).
         for old,new in (('    if (!fp->x221F_b3 && ftLib_80086A8C(gobj)) {','''    extern bool mp_wide_fighter_begin(HSD_GObj*);
     extern void mp_wide_fighter_end(void);
@@ -645,6 +659,8 @@ unsigned mp_bottom_css(unsigned slot)
         assert changed.count(old)==1
         changed=changed.replace(old,'''extern void mp_stadium_screen_step(const Vec3*, const Vec3*, float, float, float);
 extern void mp_stadium_screen_camera(HSD_CObj*);
+/* The slot the pause camera looks at (pause_models.c). */
+int mp_camera_pause_focus(void) { return game_camera.x2C4; }
 static void mp_stadium_screen_record(void)
 {
     Vec3 eye = game_camera.transform.position;

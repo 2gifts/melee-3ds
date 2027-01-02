@@ -60,6 +60,9 @@ static u8 strides[26];
 static Mtx position_mtx[64],normal_mtx[64],texture_mtx[64];
 static Mtx44 projection;
 static GXProjectionType projection_type;
+static unsigned ghost; /* MP_DRAW_GHOST bits */
+static unsigned check_spent; /* ticks of checks in this frame */
+#define GHOST_CHECKS(g) (((g)&(MP_DRAW_GHOST|MP_DRAW_GHOST_CHECK))==(MP_DRAW_GHOST_PREPARE|MP_DRAW_GHOST_CHECK))
 static unsigned texture_mips; /* current camera's textures get generated mip chains */
 static unsigned current_mtx;
 static GXColor material[2]={{255,255,255,255},{255,255,255,255}},ambient[2];
@@ -620,7 +623,7 @@ static void copy_texture(void*dest,GXBool clear,unsigned texture_only){
 GXDrawDoneCallback GXSetDrawDoneCallback(GXDrawDoneCallback cb){GXDrawDoneCallback old=done_callback;done_callback=cb;return old;}
 void GXWaitDrawDone(void){flush();}
 void GXSetDrawDone(void){
-    static unsigned frames;flush();
+    static unsigned frames;flush();check_spent=0;
     if(++frames%60==0){
         OSReport("Vertex shading GPU=%u flat=%u affine=%u fallback=%u\n",gpu_vertices,flat_vertices,affine_vertices,slow_vertices);
         OSReport("Geometry cache hits=%u misses=%u checks=%u bytes=%u\n",geometry_hits,geometry_misses,geometry_checks,geometry_bytes);
@@ -696,7 +699,7 @@ static void resolve_draw(DrawState*d,unsigned points){
     /* GX face culling applies to polygon primitives only. CPU-expanded
      * lines and geometry-shader points have no original front/back face. */
     if(points||batch_lines)d->cull=GX_CULL_NONE;
-    d->blend=draw.blend|(pixel_format==GX_PF_RGBA6_Z24?MP_DRAW_RGBA6_Z24:0)|(left_capture?MP_DRAW_LEFT_CAPTURE:0);
+    d->blend=draw.blend|(pixel_format==GX_PF_RGBA6_Z24?MP_DRAW_RGBA6_Z24:0)|(left_capture?MP_DRAW_LEFT_CAPTURE:0)|ghost;
 }
 static void submit_state(const RenderVertex*v,unsigned count,const DrawState*d){
     if(profile_submit_sequence++%PROFILE_PERIOD)mp_platform_submit(v,count,d);
@@ -737,6 +740,43 @@ static void submit_batch(int keep){
 static void flush(void){submit_batch(0);}
 void mp_gx_display_width(unsigned width){flush();draw.screen_width=width;}
 void mp_gx_camera_convergence(float convergence){flush();draw.convergence=convergence;}
+/* cost: what was prepared since the last call, as estimated. Its time and that
+ * cost add up here (on the thread that runs GX) for port/3ds/pause_pace.h. */
+volatile unsigned mp_gx_prepare_ticks,mp_gx_prepare_cost;
+/* Lists left out of CHECK draws because decoding took too
+ * long: much was evicted. Some lists are decoded in every frame (their texture
+ * coordinates follow the camera), so a list that is not cached means nothing. */
+volatile unsigned mp_gx_checks_missed[16]; /* by slot */
+volatile unsigned mp_gx_check_ticks; /* apart from the others: what is cached says nothing about a cost */
+#define CHECK_TICKS (8*40500u) /* for all checks of a frame */
+static unsigned prepare_start;
+/* Since it began, without taking the model down for its record: that is not
+ * a matter of what is cached. */
+static unsigned check_ticks(void){extern unsigned mp_platform_still_ticks(void);return mp_platform_ticks()-prepare_start-mp_platform_still_ticks();}
+void mp_gx_ghost(unsigned mode,unsigned cost){
+    flush();
+    if(GHOST_CHECKS(ghost)){
+        extern void mp_platform_check_done(void);unsigned ticks=check_ticks();
+        check_spent+=ticks;mp_gx_check_ticks+=ticks;mp_platform_check_done();
+    }else if((ghost&MP_DRAW_GHOST)==MP_DRAW_GHOST_PREPARE){mp_gx_prepare_ticks+=mp_platform_ticks()-prepare_start;mp_gx_prepare_cost+=cost;}
+    ghost=mode;
+    if((mode&MP_DRAW_GHOST)==MP_DRAW_GHOST_PREPARE){extern unsigned mp_platform_still_ticks(void);
+        prepare_start=mp_platform_ticks()-(GHOST_CHECKS(mode)?mp_platform_still_ticks():0);}
+}
+/* A model that stands still: recorded while it is drawn, then drawn from that
+ * record (port/3ds/still_draw.h, which has the operations). view: the matrix
+ * that takes the model from the world to the camera. */
+static unsigned still_recording;
+static void projection_rows(float(*u)[4]);
+void mp_gx_still(unsigned op,unsigned slot,unsigned serial,const float*view){
+    extern void mp_platform_still(const void*request);
+    static struct{unsigned op,slot,serial;float view[12],projection[4][4];DrawState draw;}r;
+    flush();still_recording=op==MP_STILL_RECORD;
+    r.op=op;r.slot=slot;r.serial=serial;memcpy(r.view,view,sizeof(r.view));
+    projection_rows(r.projection);resolve_draw(&r.draw,0);mp_platform_still(&r);
+}
+/* Draw this frame, but leave the one before it on the display. */
+void mp_gx_hold_frame(void){extern void mp_platform_hold_frame(void);flush();mp_platform_hold_frame();}
 void mp_gx_texture_mips(unsigned enable){flush();texture_mips=enable;}
 unsigned mp_gx_left_capture(unsigned enabled){flush();unsigned old=left_capture;left_capture=!!enabled;return old;}
 static float konst(unsigned sel,unsigned component){if(sel<8)return(8-sel)/8.f;if(sel>=12&&sel<16)return((u8*)&konst_color[sel-12])[component]/255.f;if(sel>=16&&sel<32)return((u8*)&konst_color[sel&3])[(sel-16)/4]/255.f;return 0;}
@@ -1038,6 +1078,19 @@ static float light_weight(unsigned i,unsigned mode,const float*point){
     float num=a[0]+a[1]*cosine+a[2]*cosine*cosine,den=k[0]+k[1]*distance+k[2]*distance*distance;
     return den>0&&num>0?weight*num/den:0;
 }
+/* Camera to screen, as the shaders use it. */
+static void projection_rows(float(*u)[4]){
+    float sx=1,sy=1,ox=0,oy=0,sz=1,oz=0;
+    if(viewport[2]>0&&viewport[3]>0){sx=viewport[2]/640.f;sy=viewport[3]/480.f;
+        ox=(2*viewport[0]+viewport[2]-640.f)/640.f;oy=(480.f-2*viewport[1]-viewport[3])/480.f;
+        sz=viewport[5]-viewport[4];oz=viewport[5]-1.f;}
+    for(int j=0;j<4;++j){
+        u[0][j]=projection[1][j]*sy+projection[3][j]*oy;
+        u[1][j]=-projection[0][j]*sx-projection[3][j]*ox;
+        u[2][j]=(ztexture[0]==GX_ZT_REPLACE&&ztexture[1]==GX_TF_Z8?0:projection[2][j]*sz)+projection[3][j]*oz;
+        u[3][j]=projection[3][j];
+    }
+}
 static int prepare_gpu_shading(void)
 {
     gpu_reject_reason=1;
@@ -1112,15 +1165,8 @@ static int prepare_gpu_shading(void)
         memcpy(u+MP_GPU_POS,position_mtx[(current_mtx/3)&63],3*16);
         memcpy(u+MP_GPU_NORMAL,normal_mtx[(current_mtx/3)&63],3*16);
     }
-    float sx=1,sy=1,ox=0,oy=0,sz=1,oz=0;
-    if(viewport[2]>0&&viewport[3]>0){sx=viewport[2]/640.f;sy=viewport[3]/480.f;
-        ox=(2*viewport[0]+viewport[2]-640.f)/640.f;oy=(480.f-2*viewport[1]-viewport[3])/480.f;
-        sz=viewport[5]-viewport[4];oz=viewport[5]-1.f;}
+    projection_rows(u+MP_GPU_PROJECTION);
     for(int j=0;j<4;++j){
-        u[MP_GPU_PROJECTION][j]=projection[1][j]*sy+projection[3][j]*oy;
-        u[MP_GPU_PROJECTION+1][j]=-projection[0][j]*sx-projection[3][j]*ox;
-        u[MP_GPU_PROJECTION+2][j]=(ztexture[0]==GX_ZT_REPLACE&&ztexture[1]==GX_TF_Z8?0:projection[2][j]*sz)+projection[3][j]*oz;
-        u[MP_GPU_PROJECTION+3][j]=projection[3][j];
         u[MP_GPU_SHADE][j]=flat_shading?flat_color[j]:shade_plan.out[j].c;
         u[MP_GPU_SHADE+1][j]=flat_shading?0:shade_plan.out[j].x;
         u[MP_GPU_SHADE+2][j]=flat_shading?0:shade_plan.out[j].a;
@@ -1632,7 +1678,10 @@ static void call_display_list(void*list,u32 nbytes){
     u32 profile_start=0;
     if(!(profile_list_sequence++%PROFILE_PERIOD)){profile_start=mp_platform_ticks();
         static u32 last_poll;if(!mp_gx_async&&(u32)(profile_start-last_poll)>=40500){extern void mp_engine_poll(void);last_poll=profile_start;mp_engine_poll();}}
-    unsigned early=!mp_gx_list_uncached&&geometry_early_outside(list,nbytes);
+    if(GHOST_CHECKS(ghost)&&check_spent+check_ticks()>CHECK_TICKS){
+        flush();remaining=0;++mp_gx_checks_missed[ghost>>MP_DRAW_GHOST_CHECK_SLOT&15];return;}
+    /* What is prepared off screen will be wanted once the camera turns. */
+    unsigned cull=(ghost&MP_DRAW_GHOST)!=MP_DRAW_GHOST_PREPARE&&!still_recording,early=cull&&!mp_gx_list_uncached&&geometry_early_outside(list,nbytes);
 #ifdef MP_RENDER_REWORK_TEST
     if(early&&!geometry_early_validate)
 #else
@@ -1657,7 +1706,7 @@ static void call_display_list(void*list,u32 nbytes){
 #endif
                     if(geometry_validate){geometry_check=e->first;geometry_checking=1;}
                     else {unsigned visible=0;for(GeometryChunk*c=e->first;c;c=c->next){
-                            if(mp_geometry_cull&&!c->points&&c->bounds.row>=0){++mp_geometry_cull_checks;
+                            if(mp_geometry_cull&&cull&&!c->points&&c->bounds.row>=0){++mp_geometry_cull_checks;
                                 float strength=draw.convergence>0?mp_gx_stereo_depth*MP_STEREO_PIXELS_PER_SLIDER/draw.screen_width:0;
                                 if(geometry_outside(&c->bounds,&gpu_uniforms,strength,draw.convergence)){++mp_geometry_cull_draws;mp_geometry_cull_vertices+=c->count;continue;}}
                             ++visible;const RenderVertex*v=(const void*)(c+1);submit_geometry(v,c->count,(const void*)(v+c->count),c->indices,c->id,c->points);}
