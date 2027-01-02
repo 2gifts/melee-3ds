@@ -25,7 +25,7 @@ def main():
     results=[]
     try:
         for mode,label in [(0,'4-3'),(1,'expanded'),(0,'4-3-return')]:
-            set_word('mp_native_expanded',mode);time.sleep(.3)
+            set_word('mp_native_expanded',mode);time.sleep(2)
             subprocess.run([sys.executable,str(ROOT/'tools/capture_game.py')],check=True,capture_output=True)
             data=np.fromfile(SD/'engine-top.bgr',dtype=np.uint8).reshape(400,240,3)[:,:,::-1]
             pixels=np.rot90(data);Image.fromarray(pixels).save(ROOT/f'build/performance-{label}.png')

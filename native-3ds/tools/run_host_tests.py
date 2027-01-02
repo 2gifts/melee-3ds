@@ -2,9 +2,10 @@
 
     python3 tools/run_host_tests.py [name ...]     # names as in test_NAME.py; default: all
     docker/check.sh host                           # the same in Docker, on a copy of the checkout
+    docker\\check.cmd host                         # and on Windows
 
-Tests that read a finished release build run when there is one (build/game-release, dist/) and are listed as skipped
-otherwise, as are those that need files only their author has. Each test's output: build/host-tests/<name>.log.
+A test whose files are not there is listed as skipped, with what to run to get them (NEEDS). Each test's output:
+build/host-tests/<name>.log.
 """
 import os
 import subprocess
@@ -15,27 +16,52 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/host-tests'
-CIA = 'dist/home-menu/melee-3ds.cia'
+SOURCES = 'the pinned sources: python tools/bootstrap.py'
+COMPILER = 'the pinned compiler: python tools/bootstrap.py --portable-windows (or --portable-linux)'
+DISC = 'your disc: docker/check setup DISC, or tools/assets.py extract'
+BUILD = 'a release build: docker/check setup DISC, or tools/build_game.py --release'
+CIA = 'a packaged build: docker/check setup DISC, or tools/package_cia.py --generated-banner'
 ELF = 'build/game-release/melee-linked.elf'
-# name: the file it needs, and its arguments
-NEEDS_BUILD = {
-    'be8_image': (ELF, ['--release']),
-    'classic_layout': (ELF, ['--release']),
-    'menu_layout': (ELF, ['--release']),
-    'results_layout': (ELF, ['--release']),
-    'cia_launch': (CIA, []),
+BANNER = 'build/home-menu/diorama-unlocked/banner.cgfx'
+# what is missing, one of its files, and the tests that read it
+NEEDS = [
+    (SOURCES, 'upstream/melee/src', 'audio_decoder bottom_css character_lookup collision_contacts effect_params '
+     'item_optional_inputs item_table particle_cleanup particle_view player_mapping repeat_primitives stadium_screen '
+     'stream_wait venom_tables'),
+    (SOURCES, 'references/citro3d/source', 'async_renderqueue uniform_dispatch'),
+    (COMPILER, '.toolchain/llvm-mingw-*', 'be8_object ppc_math'),
+    (DISC, 'assets/GALE01/sys/main.dol', 'bottom_screen character_lookup damage_return kirby_visibility player_mapping '
+     'stage_returns venom_tables'),
+    (BUILD, ELF, 'be8_image classic_layout menu_layout results_layout'),
+    (CIA, 'dist/home-menu/melee-3ds.cia', 'cia_launch'),
+    (CIA, BANNER, 'home_banner home_banner_texture'),
+]
+ARGUMENTS = {
+    'ppc_math': ['--fetch-reference'],   # downloads Dolphin's pinned, hash-checked sources the first time
+    'be8_image': ['--release'],
+    'classic_layout': ['--release'],
+    'menu_layout': ['--release'],
+    'results_layout': ['--release'],
+    'home_banner': [BANNER],
+    'home_banner_texture': ['--art', 'build/home-menu/diorama'],
 }
-ARGUMENTS = {'ppc_math': ['--fetch-reference']}   # downloads Dolphin's pinned, hash-checked sources the first time
+# Not run here. The two banner tests compare files only the port's first author has, for the hand-made banner that
+# package_cia.py takes with --art; the banner builds make now is checked by home_banner and home_banner_texture.
 SKIPPED = {
-    'audio_decoder': 'needs an archived copy of a rejected decoder (--source)',
-    'home_banner': 'needs hand-made banner art (build/home-menu/art)',
-    'home_banner_texture': 'needs hand-made banner art (build/home-menu/art)',
-    'home_cosmetic': 'needs archived banners (--baseline, --candidate)',
-    'home_release': 'needs archived banner art (--approved-art)',
-    'clamped_gpu': 'drives a running emulator',
-    'render_rework_scene': 'drives a running emulator',
-    'stereo_reuse_repeat': 'drives a running emulator',
+    'home_cosmetic': 'needs the hand-made banners it compares (--baseline, --candidate)',
+    'home_release': 'needs the hand-made, console-tested banner (--approved-art)',
+    'clamped_gpu': 'needs the emulator: docker/emu-test live',
+    'render_rework_scene': 'needs the emulator and a build with tools/build_game.py --render-rework',
+    'stereo_reuse_repeat': 'needs the emulator: docker/emu-test live',
 }
+
+
+def missing(name):
+    """What a test needs that is not there, or None."""
+    for what, file, names in NEEDS:
+        if name in names.split() and not any(ROOT.glob(file)):
+            return what
+    return None
 
 
 def run(script):
@@ -44,10 +70,9 @@ def run(script):
     arguments = ARGUMENTS.get(name, [])
     if name in SKIPPED:
         return name, 'skipped', 0.0, SKIPPED[name]
-    if name in NEEDS_BUILD:
-        needed, arguments = NEEDS_BUILD[name]
-        if not (ROOT / needed).exists():
-            return name, 'skipped', 0.0, f'needs a release build ({needed})'
+    what = missing(name)
+    if what:
+        return name, 'skipped', 0.0, 'needs ' + what
     t0 = time.time()
     with open(OUT / f'{name}.log', 'w', encoding='utf-8') as log:
         try:

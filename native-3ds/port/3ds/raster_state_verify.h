@@ -4,7 +4,7 @@ static volatile unsigned raster_state_verify;
 void mp_native_efb_copy(const u32*request);
 static void verify_raster_state(void){
     C3D_RenderTarget*saved_target=target;
-    C3D_RenderTarget*test=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
+    C3D_RenderTarget*test=fixture_target(240,400,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
     u8*readback=linearAlloc(240*400*4),*copy=malloc(240*400*4);
     static u8 pixels[128] __attribute__((aligned(32)));
     static u8 copied_pixels[4096] __attribute__((aligned(32)));

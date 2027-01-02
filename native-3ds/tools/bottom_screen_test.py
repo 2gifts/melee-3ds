@@ -78,7 +78,7 @@ def main():
     select.act(0x100,1);state=select.act(frames=20)
     s=capture('closed-css');assert s['players'][3]['kind']==3;results.append(s)
     state=choose(state,3,23)
-    select.act(0x1000,4);select.act(frames=30);results.append(capture('stage-select'))
+    select.open_stage_select();results.append(capture('stage-select'))
     old=sys.argv;sys.argv=['select_test_stage.py','25']
     try:select.main()
     finally:sys.argv=old

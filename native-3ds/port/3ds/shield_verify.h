@@ -2,7 +2,7 @@
  * independent UVs, intensity/RGBA alpha and eviction pressure. */
 static volatile unsigned shield_verify;
 static void verify_shield_material(void){
-    C3D_RenderTarget*saved=target,*test=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
+    C3D_RenderTarget*saved=target,*test=fixture_target(240,400,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
     u8*readback=linearAlloc(240*400*4),*copy=malloc(240*400*4);
     static u8 base_image[256] __attribute__((aligned(32))),mask_image[256] __attribute__((aligned(32))),reference[256] __attribute__((aligned(32)));
     static const u16 ix[6]={0,0x100,0x200,0,0x200,0x300};

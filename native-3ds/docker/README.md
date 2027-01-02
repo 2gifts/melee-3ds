@@ -58,26 +58,53 @@ clears it, but for every project on your computer, so the script leaves it alone
 conversion step is needed. Other formats (RVZ, WIA, NKit, GCZ) must still be
 converted to a plain ISO in Dolphin first.
 
-## Emulator tests
+## Tests
 
-`docker/emu-test.sh` runs the Azahar-based Slippi tests, including the
-two-console `online_pair_test.py`, without installing anything on the host:
+The tests run in Docker too, with the same commands on Linux, macOS and Windows; only Docker is needed (on Windows,
+Docker Desktop with Linux containers). GitHub does not run them. Everything to check before a merge:
+
+| Linux, macOS | Windows | What runs |
+|---|---|---|
+| `docker/check.sh host` | `docker\check.cmd host` | the host tests, under a minute; works on a fresh clone without a disc |
+| `docker/check.sh` | `docker\check.cmd` | host tests, group play between PC consoles, Slippi's network: about 4 minutes |
+| `docker/check.sh setup DISC` | `docker\check.cmd setup DISC` | once: a release build from your disc, for everything below and the host tests that read the disc or a build |
+| `docker/check.sh emulator` | `docker\check.cmd emulator` | `build-dev`, then group play and Slippi in the emulator (also needs Python 3) |
+| `docker/check.sh live` | `docker\check.cmd live` | `build-dev`, then the renderer, menu and match tests in the emulator |
+| `docker/check.sh all` | `docker\check.cmd all` | everything |
+
+The first `host` run downloads the pinned compiler and sources (about 1 GB, into the `melee3ds-slippi-work` volume).
+A test whose files are missing is listed as skipped, with what to run to get them (`NEEDS` in
+`tools/run_host_tests.py`). Two tests cannot run anywhere but on their author's computer: `test_home_release.py` and
+`test_home_cosmetic.py` compare a hand-made HOME Menu banner, which contains game art and is not in the repository. The
+banner that builds make now is checked by `test_home_banner.py` and `test_home_banner_texture.py`.
+
+`docker/emu-test.sh` (Windows: `docker\emu-test.cmd`, same arguments) runs one of the emulator tests, or a test of the PC
+consoles. The examples below are written for Linux and macOS:
 
 ```sh
-MELEE_VOLUME=melee3ds-slippi-work docker/build.sh --slippi "<disc>" out   # once
-MELEE_VOLUME=melee3ds-slippi-work docker/emu-test.sh build-dev   # the development build the tests need
+docker/check.sh setup "<disc>"     # once
+docker/emu-test.sh build-dev       # the development build the tests need
 docker/emu-test.sh pair --games 1 --end-frame 600
 docker/emu-test.sh net pc-pair
 ```
 
-Everything to check before a merge, in one command (GitHub does not run these):
+The renderer, menu and match tests (`tools/*_test.py`) each watch the running game: GPU pictures against references,
+caches against fresh decoding, every menu, Training, Classic, Results. `tools/live_tests.py` boots a console for each
+group of them, brings it to the scene they start from and runs them, several consoles at once:
 
 ```sh
-docker/check.sh              # host tests, group play between PC consoles, Slippi's network: about 4 minutes
-docker/check.sh host         # only the host tests, under a minute
-docker/check.sh emulator     # build-dev, then group play and Slippi in the emulator
-docker/check.sh all          # both
+docker/emu-test.sh live --list
+docker/emu-test.sh live --only fixtures,menus
+docker/emu-test.sh live --tests blend_gpu_test
 ```
+
+The whole set takes about 25 minutes with four consoles (`--jobs`, about 1 GB of memory each). A failed test leaves its
+log, and the game's log at that moment, in `build/emu-test/live/<session>/`. The few tests that are in no session, and
+why, are listed in `tools/live_tests.py`. When the emulator itself crashes, the test gets a second try, and the last line
+of the output names it: look at its `.first-try` logs if that happens often.
+
+Builds and the tests' downloads lock the work volume while they write to it, so a second one waits for the first. Give a
+checkout its own volume with `MELEE_VOLUME` to run them side by side.
 
 Slippi's menus, code entry, chat and a match against a fake PC, with screenshots of each step in `slippi-ui/`:
 

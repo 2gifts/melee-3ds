@@ -15,6 +15,7 @@ if [ ! -f /input/game ]; then
     exit 2
 fi
 
+. /src/docker/volume-lock.sh
 log "Step 1/7: Syncing the builder source"
 mkdir -p "$SRC"
 rsync -a --delete \

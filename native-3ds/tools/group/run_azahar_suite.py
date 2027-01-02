@@ -20,6 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(os.environ.get('MELEE_TEST_OUT') or ROOT / 'build/emu-test') / 'azahar-suite'
+EMU_TEST = ([str(ROOT / 'docker/emu-test.sh')] if os.name != 'nt' else
+            ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ROOT / 'docker/emu-test.ps1')])
 ALONE = 99
 # name, emulators (ALONE: no other test meanwhile), the script and its arguments
 TESTS = [
@@ -77,7 +79,7 @@ def main():
             todo.remove(test)
             env = dict(os.environ, MELEE_TEST_OUT=str(OUT / test[0]))
             log = open(OUT / f'{test[0]}.log', 'w')
-            proc = subprocess.Popen([str(ROOT / 'docker/emu-test.sh'), 'run', *test[2]], cwd=ROOT, env=env, stdout=log,
+            proc = subprocess.Popen([*EMU_TEST, 'run', *test[2]], cwd=ROOT, env=env, stdout=log,
                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
             running.append((test, proc, log, time.time()))
             break

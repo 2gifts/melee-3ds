@@ -3,7 +3,7 @@
 #include "../engine/primitive_expand.h"
 static volatile unsigned point_verify;
 static void verify_points(void){
-    C3D_RenderTarget*test=C3D_RenderTargetCreate(256,256,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=-1});
+    C3D_RenderTarget*test=fixture_target(256,256,(C3D_DEPTHTYPE){.__i=-1});
     C3D_Tex tex;u8*readback=linearAlloc(256*256*4);u8*copy=malloc(256*256*4);
     if(!test||!readback||!copy||!C3D_TexInit(&tex,8,8,GPU_RGBA8))mp_native_panic("Point verification allocation failed");
     for(unsigned y=0;y<8;++y)for(unsigned x=0;x<8;++x)((u32*)tex.data)[morton(x,y)]=rgba(x*32,y*32,(x^y)*32,255);

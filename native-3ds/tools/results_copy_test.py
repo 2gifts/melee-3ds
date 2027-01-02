@@ -37,14 +37,15 @@ def main():
     out=ROOT/args.output;out.mkdir(parents=True,exist_ok=True);bottom.OUT=out
     if args.setup:setup(out)
     assert bottom.snapshot()['scene']==5
-    set_word('efb_rgb5a3_validate',1);set_word('efb_discard_disable',0);set_word('efb_rgb5a3_disable',0)
-    counts=('engine_frames','engine_failed','efb_discarded_copies','efb_rgb5a3_checks','efb_rgb5a3_pixels','efb_cpu_copies')
-    before=read(counts);time.sleep(5);after=read(counts)
-    assert not after['engine_failed'] and after['efb_discarded_copies']>before['efb_discarded_copies']+10
-    assert after['efb_rgb5a3_checks']>before['efb_rgb5a3_checks']+10
-    set_word('efb_rgb5a3_validate',0)
-    profiles=[]
+    flags=('efb_gpu_disable','efb_discard_disable','efb_rgb5a3_disable','efb_rgb5a3_validate');saved=read(flags);profiles=[]
     try:
+        set_word('efb_gpu_disable',1)     # the CPU copies are the fallback of the GPU's
+        set_word('efb_rgb5a3_validate',1);set_word('efb_discard_disable',0);set_word('efb_rgb5a3_disable',0)
+        counts=('engine_frames','engine_failed','efb_discarded_copies','efb_rgb5a3_checks','efb_rgb5a3_pixels','efb_cpu_copies')
+        before=read(counts);time.sleep(5);after=read(counts)
+        assert not after['engine_failed'] and after['efb_discarded_copies']>before['efb_discarded_copies']+10
+        assert after['efb_rgb5a3_checks']>before['efb_rgb5a3_checks']+10
+        set_word('efb_rgb5a3_validate',0)
         for mode in (0,1,2,2,1,0):
             set_word('efb_discard_disable',int(mode!=2));set_word('efb_rgb5a3_disable',int(mode==0))
             time.sleep(1)
@@ -56,7 +57,7 @@ def main():
             row=dict(mode=mode,counts=delta,**summarize(a,b));profiles.append(row)
             (out/'progress.json').write_text(json.dumps(profiles,indent=2)+'\n');print(json.dumps(row),flush=True)
     finally:
-        set_word('efb_discard_disable',0);set_word('efb_rgb5a3_disable',0);set_word('efb_rgb5a3_validate',0)
+        for name,value in saved.items():set_word(name,value)
     image=bottom.capture('results-optimized')
     report=dict(passed=True,elf_sha256=hashlib.sha256(TEST_ELF.read_bytes()).hexdigest(),validation_before=before,validation_after=after,
         profiles=profiles,image=image,physical_fps_verified=False,scope='Original animated Results, balanced emulator windows with no debugger connections inside them')

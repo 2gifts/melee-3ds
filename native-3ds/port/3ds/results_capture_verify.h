@@ -26,7 +26,7 @@ static void verify_results_capture(void){
     unsigned token=results_capture_verify,saved_disable=results_capture_disable;
     unsigned saved_width=render_width,saved_discard=efb_discard_disable;
     unsigned before=results_capture_draws;
-    C3D_RenderTarget*saved=target,*test=C3D_RenderTargetCreate(240,800,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
+    C3D_RenderTarget*saved=target,*test=fixture_target(240,800,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
     u8*readback=linearAlloc(240*800*4),*copy=malloc(240*800*4);
     static u8 portrait[128] __attribute__((aligned(32)));
     if(!test||!readback||!copy)mp_native_panic("Portrait fixture allocation failed");

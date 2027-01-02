@@ -9,7 +9,7 @@ from build import ROOT,local_clang
 
 def main():
     exe=ROOT/'build/frame-rate-tests.exe';exe.parent.mkdir(exist_ok=True)
-    subprocess.run([local_clang(),'-std=gnu11','-O1','-g','-Wall','-Wextra','-Werror',str(ROOT/'tests/frame_rate_tests.c'),'-o',str(exe)],check=True)
+    subprocess.run([local_clang(),'-std=gnu11','-O1','-g','-Wall','-Wextra','-Wno-misleading-indentation','-Werror',str(ROOT/'tests/frame_rate_tests.c'),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
 
 

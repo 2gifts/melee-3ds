@@ -1,6 +1,8 @@
 """Force buffer reuse while verifying retained pixels and ongoing gameplay."""
 import json,socket,time
 from gameplay_test import ROOT,symbols,packet,receive
+from profile_switch import set_word
+from texture_visibility_test import read
 import point_gpu_test,cull_gpu_test,blend_gpu_test,efb_copy_test
 
 def inspect(limit=None):
@@ -16,9 +18,11 @@ def inspect(limit=None):
         finally:packet(sock,'c');packet(sock,'D');receive(sock)
 
 def main():
-    records=[];initial=inspect();records.append(initial)
+    records=[];initial=inspect();shadows=read(('mp_performance_no_shadows',))['mp_performance_no_shadows']
+    records.append(initial)
     try:
-        inspect(512)
+        # The copy fixture needs a shadow pass, which the game leaves out by default.
+        set_word('mp_performance_no_shadows',0,'big');inspect(512)
         point_gpu_test.main();cull_gpu_test.main();blend_gpu_test.main();efb_copy_test.main()
         deadline=time.monotonic()+120
         while True:
@@ -30,6 +34,6 @@ def main():
         assert current['stream_barriers']>initial['stream_barriers'],current
         print(json.dumps({'passed':True,'before':initial,'after':current}),flush=True)
     finally:
-        records.append(inspect(initial['stream_vertex_budget']))
+        set_word('mp_performance_no_shadows',shadows)     # read and written in the same byte order;records.append(inspect(initial['stream_vertex_budget']))
         (ROOT/'build/streaming-buffer-test.json').write_text(json.dumps(records,indent=2))
 if __name__=='__main__':main()

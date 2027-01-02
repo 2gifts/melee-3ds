@@ -3,6 +3,15 @@ import argparse,json,math,socket,struct,time
 from gameplay_test import ROOT,symbols,packet,receive
 
 def observe(control=None):
+    for attempt in range(5):
+        try:return read_state(control)
+        except ValueError:
+            # While a menu opens or closes, a pointer can lead to no memory,
+            # and the debugger answers with an error.
+            if attempt==4:raise
+            control=None;time.sleep(.2)
+
+def read_state(control=None):
     with socket.create_connection(('127.0.0.1',24689),3) as sock:
         sock.settimeout(5);packet(sock,'?');receive(sock)
         # Snapshot complete mapped pages while paused. The pinned Azahar
@@ -209,6 +218,15 @@ def open_mode(s,versus):
     raise RuntimeError('Requested game mode did not open')
 
 def open_versus(s):return open_mode(s,True)
+
+def open_stage_select():
+    """START on the finished character select, until the stage select is there: it ignores a press that comes too early."""
+    s=observe()
+    for _ in range(20):
+        if 'icons' in s:return s
+        if 'hand' in s:act(0x1000,4)
+        s=act(frames=40)
+    raise RuntimeError('Stage selection did not open')
 
 
 def main():

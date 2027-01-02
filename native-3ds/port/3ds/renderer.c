@@ -1300,7 +1300,7 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
         t1=texture(&second);if(!t1)mp_native_panic("Layered material has no second texture");
         /* Eviction compacts the slot array. Pin by key and look up again after
          * the first texture loads, so a cached object pointer cannot go stale. */
-        texture_pin=&second;texture_pin_bytes=t1->tex.size;
+        texture_pin=&second;texture_pin_bytes=texture_total_bytes(&t1->tex); /* with its mip levels */
     }
     Texture*t=texture(&d);
     if(two_uv){t1=texture(&second);texture_pin=NULL;texture_pin_bytes=0;if(!t)mp_native_panic("Layered material has no base texture");}
@@ -1578,6 +1578,20 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     submit_early_prefix();
 }
 #ifdef MP_SMOKE_TEST
+static int efb_release_one(const EfbTexture*keep);
+/* The render target a fixture draws to. In a match, retained framebuffer
+ * copies and promoted textures yield VRAM until it fits: first those that
+ * this frame did not use, then, once its queued draws are finished, the rest. */
+static C3D_RenderTarget*fixture_target(int width,int height,C3D_DEPTHTYPE depth){
+    C3D_RenderTarget*made;int finished=0;
+    while(!(made=C3D_RenderTargetCreate(width,height,GPU_RB_RGBA8,depth))){
+        if(efb_release_one(NULL)||texture_vram_release_one(1))continue;
+        if(finished)break;
+        texture_barrier();finished=1;
+        for(unsigned i=0;i<EFB_SLOTS;++i)efb_textures[i].texture.frame=0;
+    }
+    return made;
+}
 #include "point_verify.h"
 #include "cull_verify.h"
 #include "blend_verify.h"
@@ -1603,6 +1617,9 @@ void mp_renderer_end(void){if(frame_pending)renderer_begin();if(!frame_active)re
     banner_capture_end();
 #endif
 #ifdef MP_SMOKE_TEST
+    /* A fixture that fails reaches the panic path, which renders: not again. */
+    static int fixture_running;
+    if(!fixture_running){fixture_running=1;
     if(shader_verify)verify_shader_paths();
     if(clamped_verify)verify_clamped_paths();
     if(lighting_verify)verify_lighting_paths();
@@ -1629,6 +1646,7 @@ void mp_renderer_end(void){if(frame_pending)renderer_begin();if(!frame_active)re
         const u32 q[16]={(u32)&efb_verify,0,0,640,480,320,240,4,0,0,0,0,0,1,0,320};
         gpu_efb_copy(q);
     }
+    fixture_running=0;}
 #endif
     if(stereo_active){eye_output[0]->used=true;eye_output[1]->used=true;}
     __atomic_store_n(&frame_draws,stereo_active?draw_count:draw_count*5/3,__ATOMIC_RELAXED);

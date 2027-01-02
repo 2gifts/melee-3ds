@@ -27,25 +27,36 @@ def compare(fmt):
     screen_width=int(width_file.read_text()) if width_file.exists() else 400
     sx=(400-screen_width)//2+(q[1]+np.arange(w)*q[3]//w)*screen_width//640
     sy=(q[2]+np.arange(h)*q[4]//h)*240//480
-    expected=source[sx[None,:],239-sy[:,None]].copy()
-    if fmt==0x20:expected[:]=((expected[:,:,:1]>>4)*17)
-    else:
+    def destination(pixels):
+        """In the destination format's actual precision, every channel by itself."""
+        out=pixels.copy()
+        if fmt==0x20:return (out>>4)*17
         for c,bits in enumerate((5,6,5)):
-            value=expected[:,:,c]>>(8-bits)
-            expected[:,:,c]=(value<<(8-bits))|(value>>(2*bits-8))
-        expected[:,:,3]=255
+            value=out[:,:,c]>>(8-bits)
+            out[:,:,c]=(value<<(8-bits))|(value>>(2*bits-8))
+        return out
+    copied=source[sx[None,:],239-sy[:,None]].copy()
+    # An intensity copy has the red channel in all four; an RGB565 one is opaque.
+    if fmt==0x20:copied[:]=copied[:,:,:1]
+    else:copied[:,:,3]=255
+    expected=destination(copied)
     # Accelerated emulator surfaces can retain eight-bit channel values until
     # materialization. Compare in the destination format's actual precision.
-    normalized=actual.copy()
-    if fmt==0x20:normalized=(normalized>>4)*17
-    else:
-        for c,bits in enumerate((5,6,5)):
-            value=normalized[:,:,c]>>(8-bits)
-            normalized[:,:,c]=(value<<(8-bits))|(value>>(2*bits-8))
+    normalized=destination(actual)
     diff=np.abs(normalized.astype(np.int16)-expected.astype(np.int16))
+    lower=np.zeros(diff.shape,bool)
+    if fmt==0x20:
+        # Azahar on Mesa's software OpenGL scales to four bits (192*15/255=11.3,
+        # so 11) where the expectation drops the low ones (192>>4=12). RGB565
+        # drops them there too, from the same draw, so the value sampled is
+        # right. Only the lowest value of a step is let through, and counted.
+        lower=(copied&15==0)&(copied>0)&(normalized.astype(np.int16)==expected.astype(np.int16)-17)
+        diff[lower]=0
     metrics={'format':fmt,'extent':[w,h],'screen_width':screen_width,'source_rect':list(q[1:5]),
              'mean_error':float(diff.mean()),'max_error':int(diff.max()),
-             'exact_pixels':float(np.all(diff==0,axis=2).mean()),
+             'exact_pixels':float(np.all(normalized==expected,axis=2).mean()),
+             'one_step_lower':{'pixels':int(np.any(lower,axis=2).sum()),'source':np.unique(copied[lower]).tolist(),
+                               'copy':np.unique(actual[lower]).tolist()},
              'actual_range':[int(actual.min()),int(actual.max())],
              'expected_range':[int(expected.min()),int(expected.max())]}
     for name,data in (('source',source),('actual',actual),('expected',expected)):

@@ -45,7 +45,7 @@ character select doors (shown by default; the bottom-screen strip shows names an
 
 ## Tests
 
-`docker/check.sh` runs these with the rest of the port's tests. Three tiers, fastest first. Run them in that order: a failure in an earlier one makes the later ones meaningless.
+`docker/check.sh` (Windows: `docker\check.cmd`) runs these with the rest of the port's tests. Three tiers, fastest first. Run them in that order: a failure in an earlier one makes the later ones meaningless.
 
 1. **Host C, seconds:** `python3 tools/test_group.py`. Every pure rule, built with AddressSanitizer and
    UndefinedBehaviorSanitizer by the system compiler: the character select (`port/engine/group/css_rules.c`:
