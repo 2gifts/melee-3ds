@@ -480,6 +480,9 @@ static int raster_cull(unsigned mode){
     C3D_CullFace(mode==1?GPU_CULL_BACK_CCW:mode==2?GPU_CULL_FRONT_CCW:GPU_CULL_NONE);return 1;
 }
 static void raster_blend(unsigned packed,unsigned src,unsigned dst){
+    if((packed&MP_DRAW_GHOST)==MP_DRAW_GHOST_FADE){
+        C3D_BlendingColor(packed&0xff000000u);
+        C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_CONSTANT_ALPHA,GPU_ONE_MINUS_CONSTANT_ALPHA,GPU_ZERO,GPU_ONE);return;}
     MPBlendState b=mp_blend_state(packed,src,dst);
     if(b.logical)C3D_ColorLogicOp((GPU_LOGICOP)b.logic);
     else C3D_AlphaBlend((GPU_BLENDEQUATION)b.equation,(GPU_BLENDEQUATION)b.equation,
@@ -707,6 +710,9 @@ static void submit_early_prefix(void){
 }
 /* Renderer-texgen geometry (texgen) also stores its evaluated coordinates in
  * the same allocation (texture_matrix_uv), keeping one linear block each. */
+/* So far: textures converted and geometry made for the GPU. What a frame adds is what made it slow. */
+static unsigned native_geometry_made;
+void mp_renderer_made(unsigned made[2]){made[0]=texture_uploads;made[1]=native_geometry_made;}
 static NativeGeometry*native_geometry_get(const Vertex*be,unsigned count,const Draw*d,int textured,float us,float vs,unsigned texgen){
     NATIVE_WORK(0,1);
     if(!d->geometry_id){NATIVE_WORK(1,count);return NULL;}
@@ -722,6 +728,7 @@ static NativeGeometry*native_geometry_get(const Vertex*be,unsigned count,const D
         if(!e->id||e->frame<frame_number){if(!slot||!e->id||(slot->id&&e->frame<slot->frame))slot=e;}
     }
     NATIVE_WORK(2,1);
+    ++native_geometry_made;
     if(!slot){NATIVE_WORK(4,1);return NULL;}native_geometry_free(slot);
     unsigned uv_offset=(count*sizeof(Vertex)+d->index_count*sizeof(u16)+7)&~7u,bytes=texgen?uv_offset+count*8:uv_offset;
     if(bytes>NATIVE_GEOMETRY_BUDGET)return NULL;
@@ -1155,6 +1162,8 @@ int mp_renderer_init(void)
     stereo_init();
     vertices=linearAlloc(MAX_VERTICES*sizeof(Vertex));indices=linearAlloc(MAX_INDICES*sizeof(u16));layer_uv=linearAlloc(MAX_VERTICES*8);tm_uv=linearAlloc(TM_UV_CAPACITY*8);return vertices!=NULL&&indices!=NULL&&layer_uv!=NULL&&tm_uv!=NULL;
 }
+static volatile unsigned hold_frame;static unsigned frame_held;
+void mp_native_hold_frame(void){hold_frame=1;}
 static void renderer_begin(void)
 {
     /* Melee's pad/VI queue already paces simulation at 60 Hz. Waiting for a
@@ -1198,6 +1207,11 @@ static void renderer_begin(void)
         else C3D_RenderTargetSetOutput(mono_target,GFX_TOP,GFX_LEFT,OUTPUT_FLAGS);
     }
     target=stereo_active?stereo_target:mono_target;
+    /* The held frame is over: show frames again (mp_native_hold_frame). */
+    {extern unsigned mp_native_shot_hidden(void);
+     if(frame_held){frame_held=0;
+        if(!stereo_active)C3D_RenderTargetSetOutput(mono_target,GFX_TOP,GFX_LEFT,OUTPUT_FLAGS);
+        else if(!mp_native_shot_hidden()){C3D_RenderTargetSetOutput(eye_output[0],GFX_TOP,GFX_LEFT,OUTPUT_FLAGS);C3D_RenderTargetSetOutput(eye_output[1],GFX_TOP,GFX_RIGHT,OUTPUT_FLAGS);}}}
     /* A pause picture with the slider down draws both eyes but keeps the
      * last frame on screen, which would otherwise jump to the left eye
      * (pause_shot.c). Shown again once 3D stays on without it (slider up). */
@@ -1259,10 +1273,30 @@ static unsigned draw_with_alpha(const Draw*d,unsigned first,unsigned count){
     C3D_StencilTest(false,GPU_ALWAYS,0,255,255);return n;
 }
 static void native_submit(const Vertex*be,unsigned count,const Draw*state);
+u64 mp_prepare_ticks; /* spent on draws that only fill the caches */
+/* Checking models that should be cached may take this long in a frame. */
+#define PREPARE_CHECK_TICKS (8*(SYSCLOCK_ARM11/1000))
+static volatile unsigned mp_prepare_missed[16]; /* by slot */
+unsigned mp_native_prepare_missed(unsigned slot){return mp_prepare_missed[slot&15];}
+u64 mp_check_ticks;
+/* Checks whose draws are through. */
+static volatile unsigned checks_done;
+unsigned mp_native_checks_done(void){return checks_done;}
+void mp_native_check_done(void){checks_done=checks_done+1;}
 void mp_native_submit(const Vertex*be,unsigned count,const Draw*state)
 {
     unsigned site=mp_translator_site;mp_translator_site=4;
-    native_submit(be,count,state);
+    unsigned prepare=(read32(&state->blend)&MP_DRAW_GHOST)==MP_DRAW_GHOST_PREPARE;
+    if(prepare){
+        static unsigned frame;static u64 before;
+        unsigned check=read32(&state->blend)&MP_DRAW_GHOST_CHECK;
+        u64 start=svcGetSystemTick();
+        renderer_begin();
+        if(frame!=frame_number){frame=frame_number;before=mp_check_ticks;}
+        if(check&&mp_check_ticks-before>PREPARE_CHECK_TICKS)++mp_prepare_missed[read32(&state->blend)>>MP_DRAW_GHOST_CHECK_SLOT&15];
+        else native_submit(be,count,state);
+        *(check?&mp_check_ticks:&mp_prepare_ticks)+=svcGetSystemTick()-start;
+    }else native_submit(be,count,state);
     mp_translator_site=site;
 }
 static void native_submit(const Vertex*be,unsigned count,const Draw*state)
@@ -1273,6 +1307,9 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     if(clamped_program_current){++clamped_native_draws;clamped_native_vertices+=count;}
     unsigned left_only=(d.blend&MP_DRAW_LEFT_CAPTURE)&&!results_capture_disable;
     d.blend&=~MP_DRAW_LEFT_CAPTURE;
+    unsigned ghost=d.blend&MP_DRAW_GHOST;
+    if(ghost==MP_DRAW_GHOST_FADE){d.write=0;d.func=3;d.color_mask&=7;} /* less or equal: the depth drawn before it */
+    else if(ghost){d.blend=0;d.color_mask=0;}
 #ifdef MP_BANNER_CAPTURE
     banner_capture_draw(be,count,&d);
 #endif
@@ -1334,6 +1371,7 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
         vertex_count+=count;index_count+=d.index_count;
     }
     native_detail_end(2,measured);
+    if(ghost==MP_DRAW_GHOST_PREPARE)return; /* it is in the caches now */
     int reuse=0;
 #ifdef MP_SMOKE_TEST
     reuse=!left_only&&stereo_reuse_eligible(geometry,&d);
@@ -1635,6 +1673,9 @@ void mp_renderer_end(void){if(frame_pending)renderer_begin();if(!frame_active)re
 #ifdef MP_GPU_PROBE
     gpu_probe_frame_end(draw_count,render_vertex_count);
 #endif
+    if(hold_frame){hold_frame=0;frame_held=1;
+        if(stereo_active){C3D_RenderTargetDetachOutput(eye_output[0]);C3D_RenderTargetDetachOutput(eye_output[1]);}
+        else C3D_RenderTargetDetachOutput(mono_target);}
     flush_dynamic();C3D_FrameEnd(0);gpu_queue_pending=1;frame_active=0;
     texture_warm_tick();
     if(frame_number%60==0){char text[160];snprintf(text,sizeof(text),"GPU/60 frames wait=%.2f ms; completed tail mean=%.2f ms (%u queues)\n",gpu_wait_ticks*1000.0/SYSCLOCK_ARM11/60,gpu_queue_samples?gpu_draw_ms/gpu_queue_samples:0,gpu_queue_samples);mp_native_log(text);gpu_wait_ticks=0;gpu_draw_ms=0;gpu_queue_samples=0;}

@@ -5,6 +5,17 @@
  * blend/logic operations. Keep the 34-word BE8 draw descriptor unchanged. */
 #define MP_DRAW_RGBA6_Z24 0x10000u
 #define MP_DRAW_LEFT_CAPTURE 0x20000u
+/* A model that is on its way (pause_models.c). PREPARE: into the caches, not
+ * drawn. DEPTH: its depth alone. FADE: blended over what is there with the
+ * opacity in bits 24-31, whatever its material's own blending is. */
+#define MP_DRAW_GHOST_PREPARE 0x40000u
+/* With PREPARE: expected to be in the caches. Once that turns out to take long,
+ * the rest is left out and counted. */
+#define MP_DRAW_GHOST_CHECK 0x1000000u
+#define MP_DRAW_GHOST_CHECK_SLOT 25 /* whose it is: four bits from here */
+#define MP_DRAW_GHOST_DEPTH 0x80000u
+#define MP_DRAW_GHOST_FADE 0xc0000u
+#define MP_DRAW_GHOST 0xc0000u
 
 /* MPGPUUniforms.texgen_mode: nonzero enables renderer texgen. */
 #define MP_TEXGEN_ENABLED 32u

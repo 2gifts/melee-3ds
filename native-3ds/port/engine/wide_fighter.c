@@ -26,6 +26,7 @@
 #include <string.h>
 #endif
 
+extern int mp_pause_models_wanted(const Fighter* fp);
 extern unsigned mp_display_expanded;
 float mp_display_camera_aspect(HSD_CObj* cobj);
 
@@ -107,7 +108,8 @@ static HSD_JObj* hat(Fighter* fp)
 bool mp_wide_fighter_begin(HSD_GObj* gobj)
 {
     Fighter* fp = gobj->user_data;
-    if (!in_wide_view(fp->x890_cameraBox)) {
+    /* Nobody sees them there, but it prepares their full model (pause_models.c). */
+    if (!in_wide_view(fp->x890_cameraBox) && !mp_pause_models_wanted(fp)) {
         return false;
     }
     saved_count = 0;

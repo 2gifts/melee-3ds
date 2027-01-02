@@ -31,6 +31,10 @@ static unsigned rate_slow;
 unsigned mp_native_frame_phase(unsigned phase){return frame_work_phase(&rate_work,mp_native_ticks(),phase);}
 /* Was the last finished frame late because this console is too slow? */
 unsigned mp_native_frame_slow(void){return rate_slow;}
+/* Frames that still show the work of preparing models in a pause (pause_pace_log.h):
+ * late ones say nothing about the match. */
+static unsigned rate_preparing;
+static unsigned rate_span; /* retraces the last finished frame took */
 /* Bottom-screen label: mode*2 + (capped at 30). */
 static unsigned rate_state(void){return rate_mode*2+(rate_interval==2);}
 
@@ -59,14 +63,14 @@ static void rate_update(unsigned frame,unsigned context){
         rate_cycle_pending=0;rate_mode=(rate_mode+1)%MP_RATE_MODES;hold=0;good=0;misses=0;
         char text[64];snprintf(text,sizeof(text),"Frame rate mode: %s\n",rate_names[rate_mode]);mp_native_log(text);
     }
-    u32 vblank=C3D_FrameCounter(0);unsigned span=vblank-previous_vblank;previous_vblank=vblank;
+    u32 vblank=C3D_FrameCounter(0);unsigned span=vblank-previous_vblank;previous_vblank=vblank;rate_span=span;
     rate_slow=frame_work_finish(&rate_work,mp_native_ticks(),span,rate_interval);rate_report(span>rate_interval);
     if(rate_mode==MP_RATE_30)rate_interval=2;
     else if(rate_mode==MP_RATE_60)rate_interval=1;
     else{
         if(context!=seen_context){seen_context=context;returned=0;hold=0;good=0;misses=0;rate_interval=1;}
         if(rate_interval==1){
-            misses=(misses<<1)|rate_slow;
+            misses=(misses<<1)|(rate_slow&&!rate_preparing);
             if(__builtin_popcount(misses&0x3fffffffu)>=6){
                 rate_interval=2;good=0;
                 /* The next report still covers frames rendered at 60. */
@@ -83,6 +87,7 @@ static void rate_update(unsigned frame,unsigned context){
             }
         }
     }
+    if(rate_preparing)--rate_preparing;
     if(rate_interval!=logged_interval){logged_interval=rate_interval;
         char text[80];snprintf(text,sizeof(text),"Frame rate cap: %s FPS (mode %s)\n",rate_interval==2?"30":"60",rate_names[rate_mode]);mp_native_log(text);}
 }

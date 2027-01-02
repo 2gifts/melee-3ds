@@ -157,6 +157,7 @@ static void ftDrawCommon_80080E18_inline1(HSD_GObj* g, int p) { (void) g; (void)
 static void ftDrawCommon_80080E18_inline2(HSD_GObj* g, Fighter* f) { (void) g; (void) f; }
 
 float mp_display_camera_aspect(HSD_CObj*);
+static int wanted; int mp_pause_models_wanted(const Fighter* fp){(void)fp;return wanted;}
 bool Camera_80030CFC(CmSubject*, f32);
 bool mp_wide_fighter_begin(HSD_GObj*);
 void mp_wide_fighter_end(void);

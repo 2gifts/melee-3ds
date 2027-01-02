@@ -101,6 +101,19 @@ static void burst_frame(void){
     char path[64];snprintf(path,sizeof(path),"sdmc:/3ds/melee/burst/%04u.rgb565",seq++);
     FILE*f=fopen(path,"wb");if(f){fwrite(copy,1,size,f);fclose(f);}
 }
+/* The top screen of mp_test_burst_top drawn frames in a row, to sdmc:/3ds/melee/burst/tNNNN.bgr. */
+volatile unsigned mp_test_burst_top;
+static void burst_top_frame(void){
+    static u8*copy;static unsigned seq;if(!copy)copy=malloc(400*240*3);if(!copy)return;
+    C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+    u16 w,h;u8*fb=gfxGetFramebuffer(GFX_TOP,GFX_LEFT,&w,&h);unsigned size=w*h*3;
+    GSPGPU_InvalidateDataCache(fb,size);for(unsigned i=0;i<size;++i)copy[i]=((volatile u8*)fb)[i];
+    C3D_FrameEnd(0);
+    {extern void mp_renderer_made(unsigned[2]);static unsigned before[2];unsigned made[2];char text[96];mp_renderer_made(made);
+     snprintf(text,sizeof(text),"Burst %u: textures +%u geometry +%u\n",seq,made[0]-before[0],made[1]-before[1]);mp_native_log(text);memcpy(before,made,sizeof(made));}
+    char path[64];snprintf(path,sizeof(path),"sdmc:/3ds/melee/burst/t%04u.bgr",seq++);
+    FILE*f=fopen(path,"wb");if(f){fwrite(copy,1,size,f);fclose(f);}
+}
 static void capture_frame(void){
     static u8*copy;if(!copy)copy=malloc(400*240*3);if(!copy)return;
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
@@ -119,6 +132,7 @@ static void capture_frame(void){
 #include "frame_stats.h"
 static unsigned render_frames;
 static u32 be32(u32 x){return __builtin_bswap32(x);}
+#include "pause_pace_log.h"
 /* Render side of a GX frame boundary. With the GX translator this runs on
  * the translator thread, one frame behind the engine; otherwise on the
  * engine thread just before mp_native_frame_main. It is the renderer's only
@@ -213,12 +227,14 @@ void mp_native_frame_render(void)
         waits+=gpu_waits;
         frame_work_rendered(&rate_work,mp_gx_translator_active?(u32)((svcGetSystemTick()-waits)/us):0,mp_gpu_frames_us,mp_gx_translator_active?(u32)(gpu_waits/us):0);
     }
+    pause_pace_rendered();
 #ifdef MP_RENDER_WORKER
     mp_render_worker_report(render_frames);
 #endif
 #ifdef MP_SMOKE_TEST
     /* The renderer is idle here: End has acknowledged every queued job. */
     if(mp_test_capture){capture_frame();mp_test_capture=0;}
+    if(mp_test_burst_top){burst_top_frame();--mp_test_burst_top;}
     if(mp_test_burst){burst_frame();--mp_test_burst;}
 #endif
     {extern void mp_native_shot_frame_end(void);mp_native_shot_frame_end();} /* pause pictures (pause_shot.c) */

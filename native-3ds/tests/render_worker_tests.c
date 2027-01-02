@@ -65,6 +65,8 @@ extern unsigned mp_render_worker_active,mp_render_worker_core,mp_render_worker_j
 static unsigned expected,observed,draws,expected_core;
 static unsigned async_test,async_seen;
 unsigned mp_native_stereo_depth;
+void mp_native_hold_frame(void){}
+void mp_native_check_done(void){}
 static int inside;
 static jmp_buf recover;
 static char error[256];

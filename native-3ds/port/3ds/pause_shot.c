@@ -47,7 +47,12 @@ static LightEvent wake;
 /* Once per engine frame (game.c): the depth to show, and the engine's turn. */
 unsigned mp_native_shot_depth(unsigned depth)
 {
-    unsigned z = mp_native_map_keys(hidKeysHeld(), 0) & 0x10; /* GameCube Z, standard layout */
+    u32 keys = hidKeysHeld();
+#ifdef MP_SMOKE_TEST
+    extern volatile u32 mp_test_keys;
+    keys |= mp_test_keys;
+#endif
+    unsigned z = mp_native_map_keys(keys, 0) & 0x10; /* GameCube Z, standard layout */
     z_pressed = z && !z_held;
     z_held = z;
     /* A tap lasts one frame: one the pause screen did not take (the game

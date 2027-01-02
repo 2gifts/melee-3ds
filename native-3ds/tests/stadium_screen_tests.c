@@ -47,6 +47,7 @@ static unsigned draws = 370;
 unsigned mp_platform_frame_draws(void) { return draws; }
 static int paused;
 int mp_performance_match_paused(void) { return paused; }
+static u32 held; void mp_gx_hold_frame(void) { ++held; } /* frames drawn but not shown */
 static void GXPixModeSync(void) {}
 static void GXInvalidateTexAll(void) { ++dirty_copies; }
 #include "../port/engine/stadium_screen.c"
@@ -84,7 +85,7 @@ static HSD_GObj whole_gobj = { &whole }, close_gobj = { &closeup };
 
 static void enter(int next) { ground.u.display.xE4 = next; ground.u.display.xF8_0 = false; mp_stadium_screen_change(); }
 /* The drawing of one frame: the text's callback, the main camera, the views. */
-static float drawn_from;
+static float drawn_from; static void* shown;
 /* A step moves the camera's state; the object still has the last drawing's. */
 static void set_state(float n, float shake) {
     HSD_CObj c = camera_at(n);
@@ -100,6 +101,7 @@ static void draw(void) {
     mp_stadium_screen_frame(mp_stadium_screen_mode() == 7 || mp_stadium_screen_mode() == 8);
     Camera_8002A4AC(NULL); game = camera;
     mp_stadium_screen_camera(&camera);
+    shown = (mp_stadium_screen_mode() == 8 ? closeup : whole).desc.image_ptr; /* on the big screen, as it is drawn */
     drawn_from = camera_is();
     grStadium_801D2FD0(&whole_gobj, 0); grStadium_801D3084(&close_gobj, 0);
     assert(!memcmp(&game, &camera, sizeof(game)) && camera_is() == game_at); /* always as the game left it */
@@ -213,9 +215,9 @@ int main(void) {
     for (int view = 7; view <= 8; ++view) for (int turn = 0; turn < 2 * NORMAL; ++turn) {
         enter(view); pictures(1 + turn, 1);
         float before = game_at; game_at += 1000; /* the pause camera jumps */
-        paused = 1; assert(pause_frames(1) == 1 && copied == (view == 7 ? whole_memory : close_memory));
+        held = 0; paused = 1; assert(pause_frames(1) == 1 && held == 1 && copied == whole_memory + SPARE_OFFSET);
         assert(copied_from == before && drawn_from == before); /* taken from where the game was seen last */
-        assert(!pause_frames(1) && drawn_from == game_at); assert(!pause_frames(600) && drawn_from == game_at);
+        assert(!pause_frames(1) && drawn_from == game_at); assert(!pause_frames(600) && drawn_from == game_at && held == 1);
         /* Afterwards the usual rate: the pause was not a late frame. */
         paused = 0; assert(pictures(120, 1) == 120 / NORMAL && !load.level);
     }
@@ -228,6 +230,20 @@ int main(void) {
     /* Also when the game step before it was not drawn, or changed the view. */
     enter(8); frame(); closeup.flag = false; paused = 1; assert(pause_frames(10) == 1); paused = 0; frame();
     enter(7); whole.flag = false; paused = 1; assert(pause_frames(10) == 1 && mp_stadium_screen_captured()); paused = 0; frame();
+    /* A picture from the pause screen takes it again, from the same place,
+     * in a frame that is not shown. Only if the pause has one. */
+    held = 0;
+    for (int view = 7; view <= 8; ++view) {
+        enter(view); frame(); float last = game_at; game_at += 1000; paused = 1; assert(pause_frames(20) == 1 && held == 1); held = 0;
+        void* home = view == 7 ? whole_memory : close_memory; void* apart = whole_memory + SPARE_OFFSET;
+        assert(shown == apart); /* the pause's own picture */
+        /* The second one is drawn with the same live picture on the screen as the first, or those within it would move. */
+        mp_stadium_screen_retake(); assert(pause_frames(1) == 1 && shown == home && copied == apart && held == 1 && copied_from == last && drawn_from == last);
+        assert(!pause_frames(20) && held == 1 && drawn_from == game_at);
+        mp_stadium_screen_retake(); assert(!pause_frames(5) && held == 1); /* it has them now */
+        assert(shown == apart); paused = 0; assert(frame() == 1 && shown == apart && copied == home); frame(); assert(shown == home); held = 0;
+    }
+    enter(1); paused = 1; pause_frames(3); mp_stadium_screen_retake(); assert(!pause_frames(3) && !held); paused = 0; frame();
     /* Text takes none. */
     enter(1); paused = 1; assert(!pause_frames(1) && drawn_from == game_at); assert(!pause_frames(10) && !mp_stadium_screen_captured()); paused = 0;
     /* A view that starts just before a pause, after an earlier pause. */

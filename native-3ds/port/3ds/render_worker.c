@@ -9,7 +9,7 @@
  * async mode queues immutable draws, with a CPU-consumption fence at End.
  * Native linear buffers keep their independent existing GPU lifetime. */
 enum { JOB_BEGIN, JOB_END, JOB_DRAW, JOB_EFB, JOB_DIRTY, JOB_INVALIDATE,
-       JOB_VISIBILITY, JOB_COUNTS, JOB_BENCHMARK, JOB_STEREO };
+       JOB_VISIBILITY, JOB_COUNTS, JOB_BENCHMARK, JOB_STEREO, JOB_CHECKED, JOB_HOLD };
 #define JOB_CAPACITY 256
 #define ARENA_CAPACITY (4*1024*1024)
 #define SOURCE_CAPACITY (4*1024*1024)
@@ -111,6 +111,8 @@ static void execute(const RenderJob *q) {
     case JOB_VISIBILITY: mp_renderer_impl_frame_texture_visibility(); break;
     case JOB_COUNTS: mp_renderer_impl_counts(q->out_a, q->out_b); break;
     case JOB_STEREO: { extern unsigned mp_native_stereo_depth; mp_native_stereo_depth=q->a; break; }
+    case JOB_CHECKED: { extern void mp_native_check_done(void); mp_native_check_done(); break; }
+    case JOB_HOLD: { extern void mp_native_hold_frame(void); mp_native_hold_frame(); break; }
 #ifdef MP_SMOKE_TEST
     case JOB_BENCHMARK: mp_renderer_impl_benchmark_frame(q->a); break;
 #endif
@@ -378,6 +380,10 @@ void mp_native_render_stereo(unsigned depth) {
     if(!worker || mp_render_worker_disable) { mp_render_worker_barrier(); mp_native_stereo_depth=depth; return; }
     dispatch((RenderJob){.kind=JOB_STEREO,.a=depth},1);
 }
+/* In draw order too: a check is done after its draws, and the frame that is
+ * held back is the one being drawn (pause_models.c, stadium_screen.c). */
+void mp_native_render_check_done(void) { dispatch((RenderJob){.kind=JOB_CHECKED},asynchronous()); }
+void mp_native_render_hold_frame(void) { dispatch((RenderJob){.kind=JOB_HOLD},asynchronous()); }
 void mp_renderer_counts(unsigned *vertices, unsigned *draws) {
     dispatch((RenderJob){.kind=JOB_COUNTS,.out_a=vertices,.out_b=draws},0);
 }

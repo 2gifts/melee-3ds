@@ -97,6 +97,8 @@ int main(void) {
 
     /* Just below and above the limit, at either cap. */
     { Cost c = light; c.gpu = 15.6; assert(!frame(2, 1, 0, c)); c.gpu = 15.8; assert(frame(2, 1, 0, c)); }
+    /* Nor do frames made late by preparing models in a pause. */
+    for (int i = 0; i < 20; ++i) { rate_preparing = 3; frame(2, 1, 0, slow_gpu); assert(rate_interval == 1); } fresh();
     run(6, 2, 1, 0, slow_gpu); assert(rate_interval == 2);
     assert(!frame(2, 2, 0, slow_gpu) && !frame(3, 2, 20, slow_gpu)); /* at 30 it keeps up */
     { Cost c = light; c.gpu = 33; assert(frame(3, 2, 0, c)); } fresh();

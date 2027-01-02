@@ -135,6 +135,8 @@ void mp_pause_shot_paused(VsSceneController* c, int flag)
     }
     unsigned actions = mp_shot_paused_frame(&shot, trigger, (unsigned) mp_group_shot_held());
     if (actions & MP_SHOT_HIDE) {
+        extern void mp_stadium_screen_retake(void);
+        mp_stadium_screen_retake(); /* with the full models */
         overlay_pauser = c->pauser;
         overlay_flags = overlay(c);
         gm_801A10FC(c->pauser);
@@ -236,6 +238,8 @@ static void card_start(void)
 /* Once per engine frame, between frames (game.c through the bridge). */
 void mp_pause_shot_tick(void)
 {
+    extern void mp_pause_models_tick(void);
+    mp_pause_models_tick();
     unsigned actions = mp_shot_tick(&shot, gm_GetDbPauseFlag(1), mp_platform_shot_status(), timers_hidden);
     if (actions & MP_SHOT_END) mp_platform_shot_end();
     if (actions & MP_SHOT_TIMERS) ifTime_ShowTimers();
@@ -286,6 +290,8 @@ void mp_pause_shot_scene_change(void) { reset(); }
 /* The pause screen is set up anew for each match (gmpause.c). */
 void mp_pause_shot_match_start(void)
 {
+    extern void mp_pause_models_match_start(void);
+    mp_pause_models_match_start();
     reset();
     retry_image = NULL;
 }
