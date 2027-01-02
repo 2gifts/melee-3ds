@@ -23,7 +23,7 @@ def main():
     else:raise AssertionError('Main menu did not open')
     state=select.open_versus(state)
     for slot,icon in enumerate((1,6,16,23)[:args.players]):state=bottom.choose(state,slot,icon)
-    select.act(0x1000,4);state=select.act(frames=40)
+    state=select.open_stage_select()
     index=next(row['id'] for row in state['icons'] if row['stage_kind']==args.stage)
     saved=sys.argv;sys.argv=['select_test_stage.py',str(index)]
     try:select.main()

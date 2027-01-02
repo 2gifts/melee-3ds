@@ -6,7 +6,7 @@ static void verify_efb_discard(void){
     if(!stereo_active)return;
     unsigned token=efb_discard_verify,saved_disable=efb_discard_disable;
     unsigned saved_width=render_width,saved_depth=mp_native_stereo_depth;
-    C3D_RenderTarget*saved=target,*test=C3D_RenderTargetCreate(240,800,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
+    C3D_RenderTarget*saved=target,*test=fixture_target(240,800,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
     u8*readback=linearAlloc(240*800*4),*copy=malloc(240*800*4);
     static u8 unused[128] __attribute__((aligned(32)));
     static const u16 ix[6]={0,0x100,0x200,0,0x200,0x300};

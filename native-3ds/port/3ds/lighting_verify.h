@@ -6,7 +6,7 @@ static volatile unsigned lighting_unit_verify;
 static void verify_lighting_paths(void){
     if(!stereo_active)return;
     unsigned token=lighting_verify;
-    C3D_RenderTarget*saved=target,*test=C3D_RenderTargetCreate(240,800,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
+    C3D_RenderTarget*saved=target,*test=fixture_target(240,800,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
     u8*readback=linearAlloc(240*800*4),*copy=malloc(240*800*4);
     if(!test||!readback||!copy)mp_native_panic("Lighting verification allocation failed");
     unsigned shortcuts=shader_shortcuts_disable,lighting=lighting_uniform_disable;

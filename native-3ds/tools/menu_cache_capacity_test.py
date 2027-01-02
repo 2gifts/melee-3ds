@@ -15,8 +15,8 @@ def counters(limit=None):
         finally:packet(sock,'c');packet(sock,'D');receive(sock)
 
 def cycle():
-    s=act(0x200,90);s=act(frames=40)
-    for _ in range(3):
+    s=observe()
+    for _ in range(4):
         if 'menu' in s:break
         s=act(0x200,90);s=act(frames=40)
     assert 'menu' in s,s

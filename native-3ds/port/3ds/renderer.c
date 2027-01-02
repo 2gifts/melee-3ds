@@ -115,6 +115,7 @@ unsigned stereo_reuse_check_ticks,stereo_reuse_checks;
 #endif
 static u64 gpu_wait_ticks;
 u64 mp_gpu_total_wait_ticks;
+u32 mp_gpu_frames_us; /* GPU work of all frames before the current one (wraps) */
 static double gpu_draw_ms;
 static unsigned gpu_queue_samples,gpu_queue_pending;
 #ifdef MP_SMOKE_TEST
@@ -1161,6 +1162,9 @@ static void renderer_begin(void)
      * for the previous GPU queue before recycling any streaming storage. */
     if(frame_active)return;
     frame_pending=0;
+    /* The Group list's Mii heads (mii_icon.c), outside the frame: free what the GPU is done with, copy a finished icon
+     * back, start the next head. */
+    {extern void mp_mii_icon_between(void);mp_mii_icon_between();}
 #ifdef MP_BANNER_CAPTURE
     banner_capture_begin();
 #endif
@@ -1169,10 +1173,24 @@ static void renderer_begin(void)
 #else
     MP_AUDIO_TRACE(2,C3D_FrameBegin(0));
 #endif
+    /* The GPU has finished everything up to here: whole frames (frame_work.h). */
+    {extern u32 mp_gpu_busy_us(void);mp_gpu_frames_us=mp_gpu_busy_us();}
     frame_active=1;++frame_number;
 #ifdef MP_GPU_PROBE
     gpu_probe_frame_begin();
 #endif
+    /* One step of a Mii head (mii_icon.c), drawn into this frame before anything of ours, with no waits. Then nothing
+     * it left behind may survive into the rest of the frame: its fragment lighting and stencil, and the uniform values
+     * this renderer believes are installed (its shader wrote the same registers). The rest (program, attributes,
+     * buffers, texture units and combiners, raster state, target, viewport) is set again below. */
+    {extern int mp_mii_icon_step(void);
+     if(mp_mii_icon_step()){
+        C3D_LightEnvBind(NULL);C3D_StencilTest(false,GPU_ALWAYS,0,255,255);
+        C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_KEEP);C3D_AlphaTest(false,GPU_ALWAYS,0);
+        C3D_SetScissor(GPU_SCISSOR_DISABLE,0,0,0,0);
+        memset(uniform_valid,0,sizeof(uniform_valid));material0_valid=0;stereo_shift_valid=0;
+        point_program_active=-1;
+     }}
     unsigned requested=mp_native_stereo_depth&&stereo_init();
     if(requested!=stereo_active){
         stereo_active=requested;gfxSet3D(stereo_active!=0);
@@ -1282,7 +1300,7 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
         t1=texture(&second);if(!t1)mp_native_panic("Layered material has no second texture");
         /* Eviction compacts the slot array. Pin by key and look up again after
          * the first texture loads, so a cached object pointer cannot go stale. */
-        texture_pin=&second;texture_pin_bytes=t1->tex.size;
+        texture_pin=&second;texture_pin_bytes=texture_total_bytes(&t1->tex); /* with its mip levels */
     }
     Texture*t=texture(&d);
     if(two_uv){t1=texture(&second);texture_pin=NULL;texture_pin_bytes=0;if(!t)mp_native_panic("Layered material has no base texture");}
@@ -1560,6 +1578,20 @@ static void native_submit(const Vertex*be,unsigned count,const Draw*state)
     submit_early_prefix();
 }
 #ifdef MP_SMOKE_TEST
+static int efb_release_one(const EfbTexture*keep);
+/* The render target a fixture draws to. In a match, retained framebuffer
+ * copies and promoted textures yield VRAM until it fits: first those that
+ * this frame did not use, then, once its queued draws are finished, the rest. */
+static C3D_RenderTarget*fixture_target(int width,int height,C3D_DEPTHTYPE depth){
+    C3D_RenderTarget*made;int finished=0;
+    while(!(made=C3D_RenderTargetCreate(width,height,GPU_RB_RGBA8,depth))){
+        if(efb_release_one(NULL)||texture_vram_release_one(1))continue;
+        if(finished)break;
+        texture_barrier();finished=1;
+        for(unsigned i=0;i<EFB_SLOTS;++i)efb_textures[i].texture.frame=0;
+    }
+    return made;
+}
 #include "point_verify.h"
 #include "cull_verify.h"
 #include "blend_verify.h"
@@ -1585,6 +1617,9 @@ void mp_renderer_end(void){if(frame_pending)renderer_begin();if(!frame_active)re
     banner_capture_end();
 #endif
 #ifdef MP_SMOKE_TEST
+    /* A fixture that fails reaches the panic path, which renders: not again. */
+    static int fixture_running;
+    if(!fixture_running){fixture_running=1;
     if(shader_verify)verify_shader_paths();
     if(clamped_verify)verify_clamped_paths();
     if(lighting_verify)verify_lighting_paths();
@@ -1611,6 +1646,7 @@ void mp_renderer_end(void){if(frame_pending)renderer_begin();if(!frame_active)re
         const u32 q[16]={(u32)&efb_verify,0,0,640,480,320,240,4,0,0,0,0,0,1,0,320};
         gpu_efb_copy(q);
     }
+    fixture_running=0;}
 #endif
     if(stereo_active){eye_output[0]->used=true;eye_output[1]->used=true;}
     __atomic_store_n(&frame_draws,stereo_active?draw_count:draw_count*5/3,__ATOMIC_RELAXED);

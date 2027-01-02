@@ -52,6 +52,7 @@ report={'built_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
 (package/'build.json').write_text(json.dumps(report,indent=2)+'\n')
 for source,name in [(ROOT/'docs/THIRD_PARTY_NOTICES.md','THIRD_PARTY_NOTICES.md'),
                     (ROOT/'port/3ds/vendor/CITRO3D-LICENSE.txt','CITRO3D-LICENSE.txt'),
-                    (ROOT/'port/engine/vendor/DOLPHIN-LICENSE.txt','DOLPHIN-LICENSE.txt')]:
+                    (ROOT/'port/engine/vendor/DOLPHIN-LICENSE.txt','DOLPHIN-LICENSE.txt'),
+                    (ROOT/'port/3ds/slippi/enet/LICENSE','ENET-LICENSE.txt')]:
     shutil.copy2(source,package/name)
 print(f'Verified {", ".join(b.name for b in binaries)} and {count} game files ({total:,} bytes) in {package}')

@@ -41,9 +41,8 @@ static void GXCopyTex(void* image, GXBool clear) {
     assert(mode == 4 && !clear); copied_from = camera_is(); ++copies; copied = image;
     copied_x = src.x; copied_y = src.y; copied_w = src.w; copied_h = src.h; copied_dw = dst.w; copied_dh = dst.h;
 }
-static unsigned retraces, target = 1;
-unsigned mp_platform_vblank_count(void) { return retraces; }
-unsigned mp_platform_frame_interval(void) { return target; }
+static unsigned slow; /* the last frame was late because of its work (frame_rate_tests.c) */
+unsigned mp_platform_frame_slow(void) { return slow; }
 static unsigned draws = 370;
 unsigned mp_platform_frame_draws(void) { return draws; }
 static int paused;
@@ -108,20 +107,20 @@ static void draw(void) {
 /* One game step (it re-arms the current view), then one drawn frame. */
 static int frame_in(unsigned taken) {
     u32 before = copies;
-    retraces += taken;
+    slow = taken > 1;
     if (ground.u.display.xE4 == 7) whole.flag = false;
     if (ground.u.display.xE4 == 8) closeup.flag = false;
     step(); draw(); assert(drawn_from == game_at);
     return copies - before;
 }
-static int frame(void) { return frame_in(target); }
+static int frame(void) { return frame_in(1); }
 /* Pictures in N drawn frames of TAKEN refreshes each. */
 static int pictures(int n, unsigned taken) { int c = 0; while (n--) c += frame_in(taken); return c; }
 
 /* Drawn frames of a pause: no game step. Returns the pictures taken. */
 static int pause_frames(int n) {
     u32 before = copies;
-    while (n--) { retraces += target; step(); draw(); }
+    while (n--) { step(); draw(); }
     return copies - before;
 }
 
@@ -129,28 +128,27 @@ static int pause_frames(int n) {
 static int level_of(int interval) { for (int i = 0; i < LEVELS; ++i) if (intervals[i] == interval) return i; assert(0); return -1; }
 static void test_interval(void) {
     StadiumScreenLoad l = { 0 }; int last = 0;
-    /* On time, at either cap: normal rate. A rare late frame changes nothing. */
-    for (int i = 0; i < 2000; ++i) assert(picture_interval(&l, i % 40 == 39 ? 2 : 1, 1, 370, 0) == intervals[0]);
-    for (int i = 0; i < 500; ++i) assert(picture_interval(&l, 2, 2, 370, 0) == intervals[0]);
+    /* On time: normal rate. A rare late frame changes nothing. */
+    for (int i = 0; i < 2000; ++i) assert(picture_interval(&l, i % 40 == 39, 370, 0) == intervals[0]);
     /* Persistently late: slower one step at a time, down to the slowest. */
-    for (int i = 0; i < 100; ++i) { int n = level_of(picture_interval(&l, 2, 1, 370, 0)); assert(n == last || n == last + 1); last = n; }
+    for (int i = 0; i < 100; ++i) { int n = level_of(picture_interval(&l, 1, 370, 0)); assert(n == last || n == last + 1); last = n; }
     assert(last == LEVELS - 1);
     /* On time again: back one step a second, but the last after five. */
-    for (int i = 1; i <= ON_TIME_FRAMES * (LEVELS - 2); ++i) { int n = level_of(picture_interval(&l, 1, 1, 370, 0)); assert(n == LEVELS - 1 - i / ON_TIME_FRAMES); }
-    for (int i = 1; i <= ON_TIME_FRAMES_TOP; ++i) assert(level_of(picture_interval(&l, 1, 1, 370, 0)) == (i < ON_TIME_FRAMES_TOP));
+    for (int i = 1; i <= ON_TIME_FRAMES * (LEVELS - 2); ++i) { int n = level_of(picture_interval(&l, 0, 370, 0)); assert(n == LEVELS - 1 - i / ON_TIME_FRAMES); }
+    for (int i = 1; i <= ON_TIME_FRAMES_TOP; ++i) assert(level_of(picture_interval(&l, 0, 370, 0)) == (i < ON_TIME_FRAMES_TOP));
     /* More to draw: slower at once, on time or not. */
     static const struct { unsigned draws; int interval; } geometry[] = { { 0, 3 }, { 399, 3 }, { 400, 6 }, { 479, 6 }, { 480, 12 }, { 5000, 12 } };
-    for (int i = 0; i < 6; ++i) { StadiumScreenLoad g = { 0 }; assert(picture_interval(&g, 1, 1, geometry[i].draws, 0) == geometry[i].interval); }
+    for (int i = 0; i < 6; ++i) { StadiumScreenLoad g = { 0 }; assert(picture_interval(&g, 0, geometry[i].draws, 0) == geometry[i].interval); }
     /* Less again: one step a second, and only after a whole second of it. */
-    { StadiumScreenLoad g = { 0 }; picture_interval(&g, 1, 1, 600, 0);
-      for (int i = 1; i <= 2 * ON_TIME_FRAMES; ++i) assert(level_of(picture_interval(&g, 1, 1, 370, 0)) == 2 - i / ON_TIME_FRAMES);
-      picture_interval(&g, 1, 1, 400, 0); for (int i = 0; i < 600; ++i) assert(picture_interval(&g, 1, 1, i % 50 ? 399 : 401, 0) == 6); }
+    { StadiumScreenLoad g = { 0 }; picture_interval(&g, 0, 600, 0);
+      for (int i = 1; i <= 2 * ON_TIME_FRAMES; ++i) assert(level_of(picture_interval(&g, 0, 370, 0)) == 2 - i / ON_TIME_FRAMES);
+      picture_interval(&g, 0, 400, 0); for (int i = 0; i < 600; ++i) assert(picture_interval(&g, 0, i % 50 ? 399 : 401, 0) == 6); }
     /* The worse of the two counts, not their sum. */
-    { StadiumScreenLoad g = { 0 }; for (int i = 0; i < 4; ++i) picture_interval(&g, 2, 1, 410, 0); assert(g.level == 1 && picture_interval(&g, 1, 1, 410, 0) == 6); }
+    { StadiumScreenLoad g = { 0 }; for (int i = 0; i < 4; ++i) picture_interval(&g, 1, 410, 0); assert(g.level == 1 && picture_interval(&g, 0, 410, 0) == 6); }
     /* A transformation slows it at once, and not beyond a worse load. */
-    assert(picture_interval(&l, 1, 1, 370, 1) == intervals[LEVEL_TRANSFORMING] && picture_interval(&l, 1, 1, 370, 0) == intervals[0]);
-    for (int i = 0; i < 100; ++i) picture_interval(&l, 3, 1, 370, 1);
-    assert(picture_interval(&l, 1, 1, 370, 1) == intervals[LEVELS - 1]);
+    assert(picture_interval(&l, 0, 370, 1) == intervals[LEVEL_TRANSFORMING] && picture_interval(&l, 0, 370, 0) == intervals[0]);
+    for (int i = 0; i < 100; ++i) picture_interval(&l, 1, 370, 1);
+    assert(picture_interval(&l, 0, 370, 1) == intervals[LEVELS - 1]);
 }
 int main(void) {
     test_interval();
@@ -197,8 +195,10 @@ int main(void) {
     /* Frames running late: fewer, and back to normal afterwards. */
     pictures(100, 2); assert(pictures(120, 2) == 4);
     pictures(500, 1); assert(pictures(120, 1) == 40);
-    /* Capped at 30, two refreshes are on time. */
-    target = 2; assert(pictures(120, 2) == 40); target = 1; pictures(3, 1);
+    /* A new match does not inherit a slow rate. */
+    pictures(100, 2); assert(load.level == LEVELS - 1);
+    mp_stadium_screen_begin(); enter(7); assert(pictures(120, 1) == 40 && !load.level);
+    pictures(3, 1);
 
     /* Straight to the close-up: not shown until it has its own picture. */
     closeup.x1A = 200; closeup.x1C = 160;

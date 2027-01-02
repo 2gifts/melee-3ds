@@ -10,6 +10,8 @@
   "picasso_commit": "d522455ea59cd5cb9219c699b93eb7750039233c",
   "citro3d_repository": "https://github.com/devkitPro/citro3d.git",
   "citro3d_commit": "9f21cf7b380ce6f9e01a0420f19f0763e5443ca7",
+  "cfl_mii_repository": "https://github.com/braxtonhall/cfl-mii.git",
+  "cfl_mii_commit": "0f0710f90dbe357b2beeca21b2244bbdd463828f",
   "llvm_linux": {
     "x86_64": {
       "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/llvm-mingw-20260908-ucrt-ubuntu-22.04-x86_64.tar.xz",

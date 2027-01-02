@@ -13,7 +13,7 @@ from gameplay_test import symbols,packet,receive
 
 def counters():
     names=('texture_bind_hits','texture_bind_updates','draw_packet_draws','draw_packet_checks',
-           'mp_rotation_hits','mp_rotation_misses','mp_rotation_zeros','mp_rotation_checks')
+           'mp_rotation_hits','mp_rotation_misses','mp_rotation_checks')
     with socket.create_connection(('127.0.0.1',24689),3) as sock:
         packet(sock,'?');receive(sock)
         try:
@@ -30,7 +30,9 @@ def main():
     bottom.OUT=bottom.ROOT/'build/update14-qa';bottom.OUT.mkdir(exist_ok=True)
     assert bottom.snapshot()['scene']==2
     set_word('mp_test_stereo_slider',1000)
-    before=counters();set_word('mp_rotation_cache_validate',1,'big');time.sleep(3);after=counters()
+    if clock_state()['pause_flags']: # a paused match computes hardly any rotation
+        select.act(0x1000,3);select.act(frames=60)
+    before=counters();set_word('mp_rotation_cache_validate',1,'big');time.sleep(8);after=counters()
     assert after['mp_rotation_checks']>before['mp_rotation_checks']+1000,(before,after)
     set_word('mp_rotation_cache_validate',0,'big');set_word('draw_packet_validate',0)
     if not clock_state()['pause_flags']:

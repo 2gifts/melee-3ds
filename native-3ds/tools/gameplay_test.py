@@ -3,14 +3,20 @@
 No fighter memory is changed. The result records positions, motion IDs and
 damage from the original engine, alongside each bounded controller input.
 """
-import json,os,socket,struct,subprocess,time
+import json,os,socket,struct,subprocess,sys,time
 from pathlib import Path
 from build import EXE,local_clang
 from gdb_probe import ROOT,packet,receive
 
 TEST_ELF=Path(os.environ.get('MP_TEST_ELF',ROOT/'build/game/melee.elf'))
-listing=subprocess.check_output([str(Path(local_clang()).with_name('llvm-nm'+EXE)),str(TEST_ELF)],text=True)
-symbols={p[2]:int(p[0],16) for line in listing.splitlines() if len(p:=line.split())==3}
+nm=Path(local_clang()).with_name('llvm-nm'+EXE) if local_clang() else None
+if nm and nm.exists():
+    listing=subprocess.check_output([str(nm),str(TEST_ELF)],text=True)
+    symbols={p[2]:int(p[0],16) for line in listing.splitlines() if len(p:=line.split())==3}
+else: # The emulator's container has no llvm-nm (docker/emu-test.sh).
+    sys.path.insert(0,str(ROOT/'tools/slippi'))
+    from emu import elf_symbols
+    symbols=elf_symbols(TEST_ELF)
 # ThinLTO promotes some private support symbols with a module suffix. Only
 # resolve an absent name when exactly one suffixed definition exists; never
 # choose between unrelated private variables with the same source spelling.

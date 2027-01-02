@@ -24,6 +24,11 @@ unsigned mp_platform_frame_interval(void);
 /* Draws in the last finished frame, as 3D would cost them: 3D draws each
  * object once per eye, but a 2D draw costs more than one eye's. */
 unsigned mp_platform_frame_draws(void);
+/* The engine thread begins a phase (frame_phase.h); returns the one it ends. */
+unsigned mp_platform_frame_phase(unsigned phase);
+/* Was the last finished frame late because this console is too slow? Not if
+ * the game waited for another console (port/3ds/frame_work.h). */
+unsigned mp_platform_frame_slow(void);
 void mp_dvd_pump(void);
 /* Marks engine memory as rewritten for the GX geometry-source cache (gx.c). */
 void mp_gx_source_write(const void *data, unsigned size);

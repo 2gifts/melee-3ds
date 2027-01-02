@@ -28,6 +28,7 @@ def main():
 typedef struct {float x,y,z;} Vec3;
 typedef float Mtx[3][4];typedef float (*MtxPtr)[4];
 #define PAD_STACK(x)
+#define mu_fmadds(a,c,b) ((float)((double)(a)*(c)+(b))) /* port/include/mp_fp.h */
 #define OSReport(...) ((void)0)
 unsigned mp_collision_invalid_count;float mp_collision_invalid_sample[32];
 static bool approximatelyZero(float x){return x<.00001f && x>-.00001f;}

@@ -14,13 +14,16 @@ def main():
     args=ap.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     original=read(('mp_test_stereo_slider',))
     results=[]
+    fixtures=[SD/f'stereo-fixture-{mode}.bin' for mode in range(8)]
+    for path in fixtures:path.unlink(missing_ok=True)
     try:
         set_word('mp_test_stereo_slider',1000);set_word('stereo_verify',1)
         deadline=time.monotonic()+90
         while True:
             time.sleep(.5);s=read(('engine_failed','stereo_verify','stereo_active'))
             assert not s['engine_failed'],s
-            if not s['stereo_verify']:break
+            # The game clears the request before it draws: the last picture is the end.
+            if not s['stereo_verify'] and all(p.exists() and p.stat().st_size==768000 for p in fixtures):break
             if time.monotonic()>deadline:raise TimeoutError(s)
         for mode in range(4):
             assert (SD/f'stereo-fixture-{mode}.bin').read_bytes()==(SD/f'stereo-fixture-{mode+4}.bin').read_bytes(),('eye order pixel mismatch',mode)

@@ -21,12 +21,15 @@ def snapshot():
 
 def main():
     start=snapshot()
-    assert start['rules'][2]==1 and start['rules'][4:12]==[4,0,10,0,8,1,0,0],start
+    assert start['rules'][2]==1 and start['rules'][4:12]==[4,0,10,0,8,1,1,0],start   # the 1 after team attack: pause on
     assert start['character_mask']==2047 and start['stage_mask']==2047 and start['features']==255,start
     assert start['item_frequency']==255 and start['items']==0 and start['random_stages']==0xe70000b0,start
     assert start['ucf_enabled']==1,start
-    for _ in range(8):
-        act(0,12);act(0,1,80);act(0,1,-80);act(0,6);act(0,1,0,-80);act(0,4)
+    # Different lengths: below full speed a one-frame tilt can fall between two reads of the pad.
+    for i in range(16):
+        hold=1+i%4
+        act(0,12);act(0,8,-40 if i%2 else 40);act(0,12) # a slow turn, the one that can become a dashback
+        act(0,hold,80);act(0,hold,-80);act(0,6);act(0,hold,0,-80);act(0,4)
     end=snapshot();assert end['checks'][0]>start['checks'][0]+100,end
     assert end['checks'][1]>start['checks'][1],end
     result={'initial':start,'final':end,'defaults_verified':True,'native_input_hook_active':True}

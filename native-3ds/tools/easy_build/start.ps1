@@ -1,7 +1,8 @@
-# Started by "Build Melee CIA.bat". Picks the work folder, fetches a private
+# Started by "Build Melee CIA.bat" and, with -Slippi, by "Build Melee CIA with
+# Slippi.bat" (the same build plus Slippi's menu files). Picks the work folder, fetches a private
 # copy of Python (pinned and hash-checked) and runs tools\easy_build.py with it.
 # Set MELEE_BUILD_DIR to choose the work folder yourself.
-param([string]$Iso = '')
+param([string]$Iso = '', [switch]$Slippi)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -11,6 +12,9 @@ $PythonSha256 = '46A4DA5529A92D18FF894911F6E6033A8253198D705B8161BF28C9123C87D46
 $NeedBytes = 8GB
 $Builder = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Issues = 'https://github.com/2gifts/melee-3ds/issues'
+# Both share the folder, so running the other one later only adds or leaves out
+# the Slippi files.
+$Folder = 'MeleeBuild'
 
 function Stop-Build($Message) {
     Write-Host ''
@@ -87,8 +91,13 @@ function Test-Python($Python) {
 }
 
 try {
-    Write-Host 'Melee for New 3DS - CIA builder'
-    Write-Host '==============================='
+    if ($Slippi) {
+        Write-Host 'Melee for New 3DS - CIA builder, with Slippi'
+        Write-Host '============================================'
+    } else {
+        Write-Host 'Melee for New 3DS - CIA builder'
+        Write-Host '==============================='
+    }
     Write-Host 'This builds the game from your own Melee disc image. The first build takes'
     Write-Host '10 to 30 minutes and needs an internet connection and about 8 GB of free space.'
     Write-Host 'You can close this window at any time; running the builder again continues.'
@@ -114,19 +123,19 @@ try {
         $drives = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' |
             Sort-Object @{ Expression = { $_.DeviceID -ne 'C:' } }, DeviceID)
         foreach ($d in $drives) {
-            if (Test-Path "$($d.DeviceID)\MeleeBuild\source") { $Work = "$($d.DeviceID)\MeleeBuild"; break }
+            if (Test-Path "$($d.DeviceID)\$Folder\source") { $Work = "$($d.DeviceID)\$Folder"; break }
         }
         if (-not $Work) {
             foreach ($d in $drives) {
-                if ($d.FreeSpace -ge $NeedBytes -and (Test-Writable "$($d.DeviceID)\MeleeBuild")) {
-                    $Work = "$($d.DeviceID)\MeleeBuild"; break
+                if ($d.FreeSpace -ge $NeedBytes -and (Test-Writable "$($d.DeviceID)\$Folder")) {
+                    $Work = "$($d.DeviceID)\$Folder"; break
                 }
             }
         }
         # Some PCs do not allow folders at the top of a drive. The shared
         # Public folder has a plain path; a user folder may contain spaces or
         # accented letters (in the user's name).
-        foreach ($candidate in @("$env:PUBLIC\MeleeBuild", "$env:LOCALAPPDATA\MeleeBuild")) {
+        foreach ($candidate in @("$env:PUBLIC\$Folder", "$env:LOCALAPPDATA\$Folder")) {
             if ($Work -or -not $candidate -or $candidate.StartsWith('\')) { continue }
             if (Test-Writable $candidate) {
                 $free = (Get-PSDrive ($candidate.Substring(0, 1))).Free
@@ -158,6 +167,7 @@ try {
 
     $arguments = @((Join-Path $Builder 'tools\easy_build.py'), '--work', $Work)
     if ($Iso) { $arguments += @('--iso', $Iso) }
+    if ($Slippi) { $arguments += '--slippi' }
     & $Python @arguments
     exit $LASTEXITCODE
 } catch {

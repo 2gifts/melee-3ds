@@ -3,6 +3,8 @@
 #include <string.h>
 #include <stdio.h>
 #include "bottom.h"
+#include "name_entry_queue.h"
+#include "group/group_session.h"
 
 extern void mp_game_bottom_snapshot(MPBottomState*);
 extern const unsigned char* mp_game_bottom_font(void);
@@ -28,6 +30,18 @@ static void present(void){
     memcpy(fb,pixels,sizeof(pixels));GSPGPU_FlushDataCache(fb,sizeof(pixels));
     gfxScreenSwapBuffers(GFX_BOTTOM,false);last_vblank=C3D_FrameCounter(1);
 }
+/* The game's name entry: the engine's view of it (name_entry.c) and what was
+ * drawn of it; touches on its keyboard wait here for the engine's next reads
+ * of the name entry's buttons. */
+extern void mp_game_name_entry_snapshot(MPNameEntryState*);
+static MPNameEntryState name_entry,name_entry_drawn;
+static MPNameEntryQueue name_entry_queue;
+int mp_native_name_entry_request(void){return mp_name_queue_take(&name_entry_queue);}
+static void name_entry_update(void){
+    mp_game_name_entry_snapshot(&name_entry);
+    unsigned* words=(unsigned*)&name_entry;for(unsigned i=0;i<sizeof(name_entry)/4;++i)words[i]=__builtin_bswap32(words[i]);
+    if(!name_entry.open)mp_name_queue_clear(&name_entry_queue);
+}
 void mp_native_bottom_init(void){
     gfxSetDoubleBuffering(GFX_BOTTOM,true);
     mp_bottom_font_init(mp_game_bottom_font());
@@ -48,6 +62,11 @@ void mp_native_bottom_art(void){
 void mp_native_bottom_notice(const char* title,const char* lead,const char* line1,const char* line2,const char* line3,const char* hint){
     mp_bottom_notice(pixels,title,lead,line1,line2,line3,hint);present();
 }
+/* Drawn at once, for the moments the engine blocks (nothing redraws the bottom screen then). */
+void mp_native_group_notice(int kind){
+    if(!ready)return;
+    if(kind==1)mp_native_bottom_notice("GROUP","STAGE CHOSEN","LOADING THE MATCH","","","");
+}
 void mp_native_bottom_frame(unsigned fps,unsigned expanded,unsigned rate,unsigned touch,unsigned x,unsigned y){
     if(!ready)return;
 #ifdef MP_SMOKE_TEST
@@ -59,6 +78,13 @@ void mp_native_bottom_frame(unsigned fps,unsigned expanded,unsigned rate,unsigne
      if(touch&&!guide&&mp_native_shot_touch(x,y))touch=0;if(mp_native_shot_button()!=shoot){shoot=mp_native_shot_button();dirty=1;}}
     /* The open CONTROLS page: tabs, button customization, tap jump. */
     if(touch&&guide&&mp_bottom_guide_touch(x,y)){dirty=1;touch=0;}
+    /* The name entry's keyboard, as last drawn; the footer stays usable. */
+    name_entry_update();
+    if(touch&&!guide&&name_entry_drawn.open&&y<214){
+        mp_name_queue_push(&name_entry_queue,mp_bottom_name_entry_touch(&name_entry_drawn,x,y));
+        touch=0;}
+    /* Slippi Direct: the online CSS and the code keyboard, as last drawn. */
+    if(touch&&!guide&&mp_bottom_online_active(&previous)&&mp_bottom_online_touch(x,y)){dirty=1;touch=0;}
     if(touch){switch(mp_bottom_hit(x,y)){
         case MP_BOTTOM_FPS:show_fps^=1;dirty=1;break;
         case MP_BOTTOM_VIEW:mp_native_toggle_display();break;
@@ -68,6 +94,17 @@ void mp_native_bottom_frame(unsigned fps,unsigned expanded,unsigned rate,unsigne
     MPBottomState state;mp_game_bottom_snapshot(&state);
     /* The bridge changes ARM endianness, not the bytes of pointed-to data. */
     unsigned* words=(unsigned*)&state;for(unsigned i=0;i<sizeof(state)/4;++i)words[i]=__builtin_bswap32(words[i]);
+    /* Group play: a host passes the running match (timer, stocks, damage) on to consoles that joined during it. */
+    if(state.scene==2||state.scene==3){
+        lobby_status st;memset(&st,0,sizeof(st));
+        st.timer=state.timer?1:0;st.seconds=(uint16_t)(state.seconds>65535?65535:state.seconds);
+        for(unsigned i=0;i<4;++i){const MPBottomPlayer* p=&state.players[i];
+            st.port[i].kind=(uint8_t)(p->kind>3?3:p->kind);st.port[i].stocks=(uint8_t)(p->stocks>255?255:p->stocks);
+            st.port[i].damage=(uint16_t)(p->damage>999?999:p->damage);
+            /* the fighter shown now: the snapshot says Sheik (19) while Zelda is transformed */
+            st.port[i].fighter=(uint8_t)(p->character<26?p->character:0);st.port[i].costume=(uint8_t)(p->costume<6?p->costume:0);}
+        group_match_status(&st);
+    }
     /* Reuse the HUD snapshot instead of traversing fighter objects again.
      * Record scene/roster changes so automatic performance logs can identify
      * the actual workload without asking the player to transcribe it. */
@@ -90,14 +127,19 @@ void mp_native_bottom_frame(unsigned fps,unsigned expanded,unsigned rate,unsigne
 #ifdef MP_SMOKE_TEST
     mp_bottom_observed=state;mp_bottom_fps_visible=show_fps;mp_bottom_guide_visible=guide;
 #endif
+    {extern unsigned slippi_ui_serial(void);extern unsigned group_serial(void);static unsigned online_serial;unsigned serial=slippi_ui_serial()+group_serial()+mp_group_mii_serial()*0x9E3779B1u;
+     if(serial!=online_serial){online_serial=serial;dirty=1;}}
     unsigned shown=show_fps?fps:0;
     if(shown!=last_fps||expanded!=last_view||rate!=last_rate||
         (guide?state.scene!=previous.scene:memcmp(&state,&previous,sizeof(state))))dirty=1;
+    if(!guide&&memcmp(&name_entry,&name_entry_drawn,sizeof(name_entry)))dirty=1;
     /* C3D does not own a bottom render target. Present at most once per
      * bottom VBlank, without waiting or changing top-screen GPU commands. */
     if(!dirty||last_vblank==C3D_FrameCounter(1))return;
     u64 tick=svcGetSystemTick();
-    mp_bottom_draw(pixels,&state,fps,show_fps,expanded,rate,guide);present();
+    if(name_entry.open&&!guide)mp_bottom_name_entry(pixels,&name_entry,mp_game_bottom_font(),fps,show_fps,expanded,rate);
+    else mp_bottom_draw(pixels,&state,fps,show_fps,expanded,rate,guide);
+    present();name_entry_drawn=name_entry;if(guide)name_entry_drawn.open=0;
     mp_bottom_draw_ticks+=(unsigned)((svcGetSystemTick()-tick)*40500000/SYSCLOCK_ARM11);
     ++mp_bottom_redraws;previous=state;last_fps=shown;last_view=expanded;last_rate=rate;dirty=0;
 }

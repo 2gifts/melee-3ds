@@ -4,10 +4,11 @@ from build import ROOT
 def adapt(source):
     # Per-file overlays below, then layout fixes (layout_fixes/), then the
     # gameplay mods both builds ship (gameplay_mods.py), then 3DS
-    # presentation edits (presentation_mods.py).
+    # presentation edits (presentation_mods.py), Slippi online (slippi_mods.py)
+    # and group play (group_mods.py).
     result=_adapt(source)
-    import layout_fixes,gameplay_mods,presentation_mods
-    edits=layout_fixes.edits_for(source)+gameplay_mods.edits_for(source)+presentation_mods.edits_for(source)
+    import layout_fixes,gameplay_mods,presentation_mods,slippi_mods,group_mods
+    edits=layout_fixes.edits_for(source)+gameplay_mods.edits_for(source)+presentation_mods.edits_for(source)+slippi_mods.edits_for(source)+group_mods.edits_for(source)
     if not edits:return result
     text=result.read_text(encoding='utf-8')
     for old,new,count in edits:
@@ -389,7 +390,7 @@ extern ToyAnimState Toy_804A2AA8;
             ('    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n','    lb_800121FC(&wrapper->desc, 0x7C, 0x50, 4, 0x7D4);\n    mp_stadium_screen_image(&wrapper->desc, 0x7C, 0x50);\n'),
             # Fewer draws for the models (port/engine/stadium_models.c). State 5
             # raises the new terrain (xE8) while the old one (xE4) still stands.
-            ('            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n','            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n        mp_stadium_model_created(id, GET_JOBJ(gobj));\n        if (id == 2) {\n            mp_stadium_change_begin();\n        }\n'),
+            ('            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n','            HSD_GObj_SetupProc(gobj, cb->gobj_proc, 4);\n        }\n        mp_stadium_model_created(id, GET_JOBJ(gobj));\n        if (id == 2) {\n            mp_stadium_change_begin();\n            mp_stadium_screen_begin();\n        }\n'),
             # Flat terrains are drawn as pictures (port/engine/stadium_change.c).
             ('GObj_SetupGXLink(gobj, grDisplay_801C5DB0, 3, 0);','GObj_SetupGXLink(gobj, mp_stadium_change_display, 3, 0);'),
             ('        grStadium_801D4548(gobj);\n','''        grStadium_801D4548(gobj);
@@ -409,7 +410,8 @@ extern ToyAnimState Toy_804A2AA8;
     cobj = GET_COBJ(gobj);
     wrapper = GET_WRAPPER(gobj);
     if (HSD_CObjSetCurrent(cobj) != 0) {'''),
-            ('static struct grPStadium_YakumonoParam {','''extern void mp_stadium_screen_change(void);
+            ('static struct grPStadium_YakumonoParam {','''extern void mp_stadium_screen_begin(void);
+extern void mp_stadium_screen_change(void);
 extern int mp_stadium_screen_captured(void);
 extern int mp_stadium_screen_text_due(void);
 extern void mp_stadium_model_created(int, HSD_JObj*);
@@ -613,6 +615,16 @@ unsigned mp_bottom_css(unsigned slot)
         old='    gm_804D6720 = info;'
         assert changed.count(old)==1
         changed=changed.replace(old, old+'\n    extern void mp_bottom_scene_begin(unsigned);\n    mp_bottom_scene_begin(info ? info->scene_kind : 255);')
+        # What each drawn frame costs this console (port/3ds/frame_work.h).
+        for old,new in [
+            ('        while ((pad_queue_count = lb_80019894()) == 0) {\n            lb_800195D0();\n        }\n',
+             '        mp_platform_frame_phase(MP_PHASE_SPARE);\n        while ((pad_queue_count = lb_80019894()) == 0) {\n            lb_800195D0();\n        }\n        mp_platform_frame_phase(MP_PHASE_OTHER);\n'),
+            ('        for (i = 0; i < pad_queue_count; i++) {\n','        for (i = 0; i < pad_queue_count; i++) {\n            mp_platform_frame_phase(MP_PHASE_NEW_STEP);\n'),
+            ('        lb_800195D0();\n        GXInvalidateVtxCache();\n','        mp_platform_frame_phase(MP_PHASE_OTHER);\n        lb_800195D0();\n        GXInvalidateVtxCache();\n'),
+        ]:
+            assert changed.count(old)==1,old
+            changed=changed.replace(old,new)
+        changed='#include <frame_phase.h>\nextern unsigned mp_platform_frame_phase(unsigned);\n'+changed
     if source.name=='lbarq.c':
         # Hardware DMA interrupts complete this empty busy wait on GameCube.
         # Our transfers are cooperative. Restoring interrupts drains only one

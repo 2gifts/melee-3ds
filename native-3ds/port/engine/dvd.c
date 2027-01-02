@@ -19,7 +19,11 @@ BOOL DVDReadAsyncPrio(DVDFileInfo*f,void*dst,s32 n,s32 off,DVDCallback cb,s32 pr
 int mp_dvd_pending(void){return head!=tail;}
 void mp_dvd_pump(void){
     if(head==tail)return;unsigned i=head&127;DVDFileInfo*f=requests[i].f;
-    if(!asynchronous_read)asynchronous_read=mp_platform_file_read_async_begin(file_id(f),requests[i].dst,requests[i].length,requests[i].offset);
+    if(!asynchronous_read){
+        int begun=mp_platform_file_read_async_begin(file_id(f),requests[i].dst,requests[i].length,requests[i].offset);
+        if(begun<0)return; /* a piece of the read-ahead is in flight: next time */
+        asynchronous_read=begun;
+    }
     int result=asynchronous_read?mp_platform_file_read_async_poll():DVDReadPrio(f,requests[i].dst,requests[i].length,requests[i].offset,2);
     if(result==MP_FILE_READ_BUSY)return;
     /* Disc data replaces geometry sources and textures, in GX command order. */

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build Melee for the New 3DS inside Docker.
-#   docker/build.sh /path/to/Melee-1.02.ciso [output-dir]
+#   docker/build.sh /path/to/Melee-1.02.ciso [output-dir]            # both games
+#   docker/build.sh --slippi /path/to/Melee-1.02.ciso [output-dir]   # both games, with the files for Slippi online play
 # Cleanup afterwards:  docker/build.sh --clean
 set -eu
 IMAGE=melee3ds-builder
@@ -29,7 +30,12 @@ if [ "${1:-}" = "--clean" ]; then
     exit "$failed"
 fi
 
-[ $# -ge 1 ] || { echo "usage: $0 <melee .iso/.gcm/.ciso> [output-dir]  |  $0 --clean" >&2; exit 2; }
+SLIPPI=0
+if [ "${1:-}" = "--slippi" ]; then
+    SLIPPI=1
+    shift
+fi
+[ $# -ge 1 ] || { echo "usage: $0 [--slippi] <melee .iso/.gcm/.ciso> [output-dir]  |  $0 --clean" >&2; exit 2; }
 DISC=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 [ -f "$DISC" ] || { echo "Not a file: $1" >&2; exit 2; }
 OUT=${2:-$HERE/../out}
@@ -45,6 +51,7 @@ if [ -t 0 ] && [ "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" = "$(ps -o tpgid
     TTY=-it
 fi
 exec docker run --rm --init -e TINI_KILL_PROCESS_GROUP=1 $TTY \
+    -e MELEE_WITH_SLIPPI="$SLIPPI" \
     -v "$VOLUME":/work \
     -v "$HERE":/src:ro \
     -v "$DISC":/input/game:ro \

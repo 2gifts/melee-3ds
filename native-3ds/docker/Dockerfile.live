@@ -1,0 +1,4 @@
+# The emulator tests' image plus what tools/live_tests.py's tests read pictures with.
+# Pinned, so that what the tests see does not change with the emulator's next release.
+FROM linuxserver/azahar@sha256:d474374cde7579fdb7a379ef62215cfb96d14615347c03e8af9ec547f761afd4
+RUN python -m pip install --no-cache-dir numpy==2.6.0 pillow==13.0.0

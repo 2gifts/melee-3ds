@@ -5,9 +5,14 @@
 The zip holds only this repository's tracked native-3ds source; the user's
 disc supplies the game. Layout:
 
-  Melee 3DS CIA Builder/Build Melee CIA.bat   (tools/easy_build/)
+  Melee 3DS CIA Builder/Build Melee CIA.bat               (tools/easy_build/)
+  Melee 3DS CIA Builder/Build Melee CIA with Slippi.bat   the same, plus Slippi's menu files
   Melee 3DS CIA Builder/READ ME FIRST.txt
+  Melee 3DS CIA Builder/Slippi guide.txt                  (docs/slippi/SLIPPI_BETA.md)
   Melee 3DS CIA Builder/builder/...            (native-3ds, BUILDER_VERSION)
+
+slpCSS.dat (Slippi's art) is left out; the builder downloads it, pinned, from
+project-slippi/dolphin.
 """
 import argparse
 import subprocess
@@ -21,6 +26,8 @@ TOP = 'Melee 3DS CIA Builder'
 FORBIDDEN = {'.iso', '.gcm', '.ciso', '.rvz', '.dol', '.dat', '.usd', '.hps', '.ssm', '.thp', '.3dsx', '.cia', '.elf',
              '.cgfx', '.bnr', '.wav'}
 WINDOWS_TEXT = {'.bat', '.ps1', '.txt'}
+# Tracked for development; the builders download it instead.
+NOT_SHIPPED = {'tools/slippi/gamefiles/slpCSS.dat'}
 
 
 def git(*args):
@@ -37,7 +44,10 @@ def main():
     names = git('ls-files', '-z', '--', '.').split('\0')
     if args.allow_dirty:
         names += git('ls-files', '-z', '--others', '--exclude-standard', '--', '.').split('\0')
-    names = sorted({n for n in names if n and (ROOT/n).is_file()})
+    submodules = [n for n in names if n and (ROOT/n).is_dir()]
+    if submodules:
+        raise SystemExit(f'Git submodules would be left out of the zip; fetch them in tools/bootstrap.py: {submodules}')
+    names = sorted({n for n in names if n and (ROOT/n).is_file() and n not in NOT_SHIPPED})
     bad = [n for n in names if Path(n).suffix.lower() in FORBIDDEN]
     if bad:
         raise SystemExit(f'Refusing to package game or build files: {bad[:5]}')
@@ -55,11 +65,12 @@ def main():
 
     with zipfile.ZipFile(out, 'w') as z:
         easy = ROOT/'tools/easy_build'
-        add(z, 'Build Melee CIA.bat', (easy/'Build Melee CIA.bat').read_bytes())
-        add(z, 'READ ME FIRST.txt', (easy/'READ ME FIRST.txt').read_bytes())
+        for name in ('Build Melee CIA.bat', 'Build Melee CIA with Slippi.bat', 'READ ME FIRST.txt'):
+            add(z, name, (easy/name).read_bytes())
+        add(z, 'Slippi guide.txt', (ROOT/'docs/slippi/SLIPPI_BETA.md').read_bytes())
         for name in names:
             add(z, f'builder/{name}', (ROOT/name).read_bytes())
-        add(z, 'builder/BUILDER_VERSION', f'{args.version}\n'.encode())
+        add(z, 'builder/BUILDER_VERSION', args.version.encode() + b'\n')
     print(f'{out} ({out.stat().st_size/1e6:.1f} MB, {len(names)} source files)')
 
 

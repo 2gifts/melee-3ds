@@ -7,6 +7,7 @@
 set -eu
 
 SRC=/work/src
+SLIPPI=${MELEE_WITH_SLIPPI:-0}   # 1: add Slippi's menu files, which turn on Online Play
 log() { printf '\n==> %s\n' "$*"; }
 
 if [ ! -f /input/game ]; then
@@ -14,6 +15,7 @@ if [ ! -f /input/game ]; then
     exit 2
 fi
 
+. /src/docker/volume-lock.sh
 log "Step 1/7: Syncing the builder source"
 mkdir -p "$SRC"
 rsync -a --delete \
@@ -57,6 +59,17 @@ python3 tools/build_game.py --release --profile fresh --skip-engine
 
 log "Step 6/7: Collecting the game files and making the CIAs"
 python3 tools/package_native.py --link
+if [ "$SLIPPI" = 1 ]; then
+    # Pinned like the Windows builder (tools/easy_build.py SLPCSS); never shipped in git.
+    SLP=/work/downloads/slpCSS.dat
+    SLP_SHA=3b1a3f254b37cf5ce4f56b38d237d9809d0b11e72d05320f0e56fa3abd7a1692
+    mkdir -p /work/downloads
+    if ! echo "$SLP_SHA  $SLP" | sha256sum -c - >/dev/null 2>&1; then
+        curl -fsSL -o "$SLP" "https://raw.githubusercontent.com/project-slippi/dolphin/41a7a3a110ed52999486ae1901c8fbb9a63d4f13/Data/Sys/GameFiles/GALE01/slpCSS.dat"
+        echo "$SLP_SHA  $SLP" | sha256sum -c -
+    fi
+    python3 tools/slippi/slippi_files.py assets/GALE01/files dist/native-alpha/3ds/melee/slippi/files --slpcss "$SLP"
+fi
 for profile in unlocked fresh; do
     python3 tools/package_cia.py --generated-banner --profile "$profile"
 done
@@ -72,6 +85,10 @@ mkdir -p "$OUT/Copy to SD card/3ds/melee" "$OUT/Copy to SD card/cias" "$OUT/Lice
 M=dist/native-alpha/3ds/melee
 cp "$M"/*.3dsx "$OUT/Copy to SD card/3ds/melee/"
 cp -r "$M/files" "$OUT/Copy to SD card/3ds/melee/files"
+if [ "$SLIPPI" = 1 ]; then
+    mkdir -p "$OUT/Copy to SD card/3ds/melee/slippi"
+    cp -r "$M/slippi/files" "$OUT/Copy to SD card/3ds/melee/slippi/files"
+fi
 cp dist/home-menu/melee-3ds.cia dist/home-menu/melee-3ds-fresh.cia "$OUT/Copy to SD card/cias/"
 cp dist/native-alpha/*.md dist/native-alpha/*.txt "$OUT/Licenses/" 2>/dev/null || true
 cat > "$OUT/What to do next.txt" <<'TXT'
@@ -81,5 +98,12 @@ cat > "$OUT/What to do next.txt" <<'TXT'
 3. Install melee-3ds.cia (everything unlocked) and/or melee-3ds-fresh.cia.
 Keep SD:/3ds/melee/files/ on the card; the CIA does not contain the game data.
 TXT
+if [ "$SLIPPI" = 1 ]; then
+    cat >> "$OUT/What to do next.txt" <<'TXT'
+4. For online play, copy your Slippi user.json to SD:/3ds/melee/slippi/ yourself
+   (docs/slippi/SLIPPI_BETA.md says where it is). Without it, 1-P Mode has no
+   Online Play. It is your Slippi login: never share it.
+TXT
+fi
 echo
 echo "Done. Output: $OUT"

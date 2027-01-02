@@ -2,7 +2,7 @@
 
 [Project overview, performance, and controls](../README.md) · [CIA installation](docs/HOME_MENU.md)
 
-**Most players should use the one-click builder instead:** download `Melee-3DS-CIA-Builder` from the [latest release](https://github.com/2gifts/melee-3ds/releases/latest), extract it, and double-click `Build Melee CIA.bat` (see `tools/easy_build.py`). This guide is the manual route.
+**Most players should use the one-click builder instead:** download `Melee-3DS-CIA-Builder` from the [latest release](https://github.com/2gifts/melee-3ds/releases/latest), extract it, and double-click `Build Melee CIA.bat`, or `Build Melee CIA with Slippi.bat` for online play (see `tools/easy_build.py`). This guide is the manual route.
 
 The documented build route uses **64-bit Windows, Git, Python 3.11 or newer**, several GB of free disk space, and an internet connection. You need your own unmodified **US Melee v1.02 ISO/GCM**. Other regions and revisions are unsupported; convert an RVZ to ISO before extraction.
 
@@ -37,6 +37,7 @@ Run `python tools/package_native.py` after building either or both.
 
 - **Save files:** Dolphin `.gci` format. You can copy a Dolphin or real GameCube Melee save (`01-GALE-SuperSmashBros0110290334.gci`) into a profile folder to continue it.
 - **Safety copies:** each save keeps a `.bak` of the previous version, and deleted saves are kept as `.deleted` copies.
+- **Online play:** both builds show **1-P Mode → Online Play** when Slippi's menu files (`python tools/slippi/slippi_files.py`) and your Slippi account are on the SD card. See the [Slippi guide](docs/slippi/SLIPPI_BETA.md).
 - **Both builds include:** UCF, and C-stick attacks in single-player modes.
 - **Camera Mode:** in Special Melee, tap **CAMERA** on the bottom screen during the match to steer the camera and take photos. Z is the shutter. Photos save to the card and open under Data › Snapshots.
 

@@ -5,7 +5,7 @@ static void verify_unlit_affine_paths(void){
     if(!stereo_active)return;
     unsigned token=unlit_affine_verify,lighting=lighting_uniform_disable,disabled=unlit_affine_disable;
     unsigned shortcuts=shader_shortcuts_disable;shader_shortcuts_disable=0;unlit_affine_disable=0;
-    C3D_RenderTarget*saved=target,*test=C3D_RenderTargetCreate(240,800,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
+    C3D_RenderTarget*saved=target,*test=fixture_target(240,800,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
     u8*readback=linearAlloc(240*800*4),*copy=malloc(240*800*4);
     if(!test||!readback||!copy)mp_native_panic("Affine fixture allocation failed");
     const u16 ix[6]={0,0x100,0x200,0,0x200,0x300};unsigned routes[2][2]={{0}};

@@ -6,7 +6,7 @@ static void fixture_rgba8(u8*p,unsigned x,unsigned y,const unsigned c[4]){
     p[k]=c[3];p[k+1]=c[0];p[k+32]=c[1];p[k+33]=c[2];
 }
 static void verify_layered_material(void){
-    C3D_RenderTarget*saved=target,*test=C3D_RenderTargetCreate(240,400,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
+    C3D_RenderTarget*saved=target,*test=fixture_target(240,400,(C3D_DEPTHTYPE){.__i=GPU_RB_DEPTH24_STENCIL8});
     u8*readback=linearAlloc(240*400*4),*copy=malloc(240*400*4);
     static u8 base[256] __attribute__((aligned(32))),face[64] __attribute__((aligned(32))),reference[256] __attribute__((aligned(32)));
     static const u16 ix[6]={0,0x100,0x200,0,0x200,0x300};

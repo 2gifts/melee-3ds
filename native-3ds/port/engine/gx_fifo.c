@@ -20,6 +20,8 @@
 #include <sysdolphin/baselib/debug.h>
 #include <string.h>
 #include "native.h"
+#include "../include/frame_phase.h"
+#include "../include/gx_sleeper.h"
 #undef memcpy
 #define memcpy(d,s,n) __builtin_memcpy(d,s,n)
 #include "gx_fifo_ops.h"
@@ -38,7 +40,7 @@ extern void mp_platform_texture_dirty(void*,u32,u32);
 #define CONSUME_BATCH 4096u
 #define BYTES_CAPACITY 1024u
 #define INLINE_LIST_BYTES 65536u
-enum{CONSUMER,PRODUCER};
+enum{CONSUMER=MP_GX_TRANSLATOR,PRODUCER=MP_GX_ENGINE};
 static u32*fifo;
 /* Monotonic word indices; FIFO_WORDS divides 2^32, so wrap is harmless. */
 /* Exported for the native stall report (log_io.c), read as BE8 words:
@@ -89,13 +91,14 @@ static void gx_producer_wait(int(*ready)(unsigned),unsigned arg){
     gx_fifo_publish();
     u32 site=engine_site;if(!site)engine_site=ready==gx_space_ready_check?SITE_FIFO_SPACE:SITE_DRAW_DONE;
     u32 start=mp_platform_ticks();++mp_gx_producer_waits;
+    unsigned phase=mp_platform_frame_phase(MP_PHASE_RENDERER);
     while(!ready(arg)){
         __atomic_store_n(&gx_sleeping[PRODUCER],1,__ATOMIC_SEQ_CST);
         if(!ready(arg))mp_platform_gx_sleep(PRODUCER);
         __atomic_store_n(&gx_sleeping[PRODUCER],0,__ATOMIC_SEQ_CST);
         mp_platform_gx_check();
     }
-    engine_site=site;
+    engine_site=site;mp_platform_frame_phase(phase);
     mp_gx_producer_wait_ticks+=mp_platform_ticks()-start;
 }
 static int gx_space_ready(unsigned words){return produce+words-__atomic_load_n(&gx_consumed,__ATOMIC_SEQ_CST)<=FIFO_WORDS;}
@@ -241,9 +244,9 @@ static u32 frame_retrace;
 static void frame_pace(void){
     unsigned interval=mp_platform_frame_interval();u32 now=VIGetRetraceCount();
     if(interval>1&&(s32)(now-(frame_retrace+interval))<0){
-        engine_site=SITE_FRAME_CAP;
+        engine_site=SITE_FRAME_CAP;unsigned phase=mp_platform_frame_phase(MP_PHASE_SPARE);
         while((s32)(now-(frame_retrace+interval))<0){mp_engine_poll();mp_platform_idle();now=VIGetRetraceCount();}
-        engine_site=SITE_RUNNING;
+        engine_site=SITE_RUNNING;mp_platform_frame_phase(phase);
     }
     frame_retrace=now;
 }

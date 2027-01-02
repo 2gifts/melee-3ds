@@ -8,8 +8,8 @@ Play Versus against CPUs, practice in Training, and explore Melee on a different
 > _We're looking for hardware testers!_  
 > Have a New 3DS or 2DS? Join the [**Melee for New Nintendo 3DS Discord**](https://discord.gg/MDQGJMNtE4) to get help, or help us improve the project!
 
-> **New: Slippi Direct beta (pre-release).** Play your New 3DS online, 1v1, against a friend on Slippi (PC) with connect codes. It installs next to the regular game.
-> **[Download the beta](https://github.com/2gifts/melee-3ds/releases/tag/slippi-beta-v0.1.0)** · **[Read the beta guide first](native-3ds/docs/slippi/SLIPPI_BETA.md)**
+> **New: Slippi Direct (beta).** Play your New 3DS online, 1v1, against a friend on Slippi (PC) with connect codes. Both builds can do it: run **Build Melee CIA with Slippi**.
+> **[Read the Slippi guide first](native-3ds/docs/slippi/SLIPPI_BETA.md)**
 
 <table>
   <tr>
@@ -34,6 +34,7 @@ Play Versus against CPUs, practice in Training, and explore Melee on a different
 - **4:3 by default**, with an optional expanded view that reveals more of the scene without stretching it.
 - A **touch-screen dashboard** with portraits, stocks, and damage for up to four fighters, plus menu guidance, an optional FPS display, a frame-rate mode switch, and **custom button mapping**.
 - Original music and sound effects, **UCF 0.84 input fixes**, and **C-stick attacks in single-player modes**.
+- **Group play:** Versus with up to **four nearby New 3DS consoles** over local wireless, with no internet or account.
 - **Two builds, installable side by side:** everything unlocked with editable tournament-friendly defaults, or a **fresh save** with vanilla options that you unlock by playing. Progress saves to the SD card as Dolphin-compatible memory-card files.
 - **HOME Menu launch through an installable CIA**, with a disc icon and a Final Destination/Fox diorama. Homebrew Launcher is also supported.
 - Optional **Diet Melee scenery** for five stages, simplifying visuals while retaining the original stage gameplay and collision.
@@ -61,8 +62,8 @@ The game logic runs at full speed (60 updates per second) almost everywhere; in 
 ## Build it the easy way (Windows)
 
 1. Download **`Melee-3DS-CIA-Builder`** from the [latest release](https://github.com/2gifts/melee-3ds/releases/latest) and extract the zip.
-2. Double-click **`Build Melee CIA.bat`** and choose your Melee `.iso` (US v1.02).
-3. Wait 30–60 minutes. A folder opens with everything for your SD card, both CIA files, and a short "What to do next" guide.
+2. Double-click **`Build Melee CIA.bat`**, or **`Build Melee CIA with Slippi.bat`** to add [online play](#slippi-direct-online-play-beta), and choose your Melee `.iso` (US v1.02).
+3. Wait 10–30 minutes. A folder opens with everything for your SD card, both CIA files, and a short "What to do next" guide.
 
 The builder downloads its own tools, so there is nothing to install. It needs 64-bit Windows 10 or 11, an internet connection, and about 8 GB of free space. Its CIAs get the 3D HOME Menu banner (two Foxes on Final Destination, the title logo and the announcer's call) and a disc icon, all made from your disc. For other systems or the full options, use the [build guide](native-3ds/README.md).
 
@@ -83,7 +84,7 @@ For Homebrew Launcher, select **melee** after copying the same SD package. Updat
 
 ## Playing
 
-Choose **VS Mode → Melee**, select your fighter and CPU opponents, press START, and pick a stage. Training is under **1-P Mode → Training**. Only **one human player** is supported; the other fighters are CPUs.
+Choose **VS Mode → Melee**, select your fighter and CPU opponents, press START, and pick a stage. Training is under **1-P Mode → Training**. On one console, only **one human player** is supported; the other fighters are CPUs. To play with friends, use [group play](#group-play-local-wireless).
 
 In the everything-unlocked build, Versus starts with **4 stocks, 8 minutes, items off, team attack on, and pause enabled**; the fresh-save build uses Melee's original defaults. Change the rules in the usual menus for casual play. Rule changes are saved with your progress.
 
@@ -105,19 +106,27 @@ In the everything-unlocked build, Versus starts with **4 stocks, 8 minutes, item
 
 The touch-screen controls guide does not pause a match.
 
-## Slippi Direct beta (online play)
+## Group play (local wireless)
 
-A separate **beta** lets your New 3DS play **1v1 online against a friend on Slippi Dolphin (PC)** using Slippi's **Direct** mode (connect codes):
+Play Versus with up to **four New 3DS consoles in the same room**, each player on their own console. No internet, account or router is needed: the consoles talk over the 3DS's local wireless.
+
+Choose **VS Mode → Melee → Group**, then press **A** on **HOST** on one console. The others move down to the host's game and press **A** to join. The character select screen is the shared lobby: everyone picks a fighter, anyone can add CPUs, and the host sets the rules. If a player drops out during a match, their fighter becomes a CPU.
+
+Both builds can play together, and every console needs wireless communication turned on. HOME is unavailable while you are in a group. Read the **[group play guide](native-3ds/docs/GROUP_PLAY.md)** for hosting, joining, the lobby, and troubleshooting.
+
+## Slippi Direct (online play, beta)
+
+Both builds can play **1v1 online against a friend on Slippi Dolphin (PC)** using Slippi's **Direct** mode (connect codes):
 - Slippi's online menus and character select;
 - quick chat;
 - loser-picks stages and frozen Pokémon Stadium;
 - rematches.
 
-It has its own one-click builder, **`Melee-3DS-Slippi-Beta-Builder`** ([download the pre-release](https://github.com/2gifts/melee-3ds/releases/tag/slippi-beta-v0.1.0)), and installs as its own HOME Menu app next to the regular game.
+Build with **`Build Melee CIA with Slippi.bat`** (or `docker/build.sh --slippi`) to add Slippi's menu files, and put your Slippi account on the SD card. Without them, **Online Play** is hidden. With a fresh save, you pick from the fighters and stages you have unlocked; your opponent can pick anything.
 
 **The 3DS has no rollback:** it waits briefly when your opponent's inputs arrive late, so a good Wi-Fi connection matters. Ranked, Unranked, Teams and spectating are not supported. This is an unofficial fan project, not made or supported by Project Slippi.
 
-Read the **[Slippi beta guide](native-3ds/docs/slippi/SLIPPI_BETA.md)** for setup (including your Slippi account), how to play, and how it differs from Slippi on a PC.
+Read the **[Slippi guide](native-3ds/docs/slippi/SLIPPI_BETA.md)** for setup (including your Slippi account), how to play, and how it differs from Slippi on a PC.
 
 ## Reporting problems
 
@@ -125,7 +134,7 @@ This is a free hobby project. Bug reports need facts: **builder problems need `b
 
 ## Scope and credits
 
-This is an unofficial homebrew port. The regular builds have **no multiplayer connection or replay recording**; the separate [Slippi Direct beta](native-3ds/docs/slippi/SLIPPI_BETA.md) adds 1v1 online play against Slippi Dolphin, without rollback on the 3DS. Optional movies are skipped, some graphics are simplified or approximate, and single-player modes have less coverage than Versus and Training. Bugs may remain. See [project status](native-3ds/docs/PORT_STATUS.md).
+This is an unofficial homebrew port. It has **local wireless group play** and, as a beta, [Slippi Direct](native-3ds/docs/slippi/SLIPPI_BETA.md) 1v1 online play against Slippi Dolphin, without rollback on the 3DS; there is **no replay recording**. Optional movies are skipped, some graphics are simplified or approximate, and single-player modes have less coverage than Versus and Training. Bugs may remain. See [project status](native-3ds/docs/PORT_STATUS.md).
 
 Thanks to **doldecomp/melee and its contributors**, devkitPro, Diet Melee, the UCF authors and Project Slippi, and the Mario 64 3DS ports used as references. Development used OpenAI Codex Astra 6 for the initial build and then Claude Opus 5.5 for optimization and debugging + online support alongside repeated testing on a physical New 3DS.
 

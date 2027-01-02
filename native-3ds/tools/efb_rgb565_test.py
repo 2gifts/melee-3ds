@@ -23,6 +23,7 @@ def main():
     ap=argparse.ArgumentParser();ap.add_argument('--copies',type=int,default=128);args=ap.parse_args()
     initial=snapshot();samples=[];deadline=time.monotonic()+180
     try:
+        set_word('efb_gpu_disable',1)     # the CPU copies are the fallback of the GPU's
         set_word('efb_rgb565_disable',0);set_word('efb_rgb565_validate',1)
         while True:
             time.sleep(.5);end=snapshot();samples.append(end)
@@ -39,6 +40,7 @@ def main():
         (ROOT/'build/efb-rgb565-live-test.json').write_text(json.dumps(result,indent=2)+'\n')
         print(json.dumps({k:v for k,v in result.items() if k!='samples'},indent=2),flush=True)
     finally:
+        set_word('efb_gpu_disable',0)
         set_word('efb_rgb565_validate',initial['efb_rgb565_validate'])
         set_word('efb_rgb565_disable',initial['efb_rgb565_disable'])
 

@@ -13,7 +13,11 @@ Every download is pinned and hash-checked. The disc's files, and everything
 made from them, stay on this computer. Each step can be repeated: a build
 that stops (window closed, connection lost) continues the next time.
 
-  python tools/easy_build.py --work C:\\MeleeBuild [--iso PATH]
+  python tools/easy_build.py --work C:\\MeleeBuild [--iso PATH] [--slippi]
+
+"Build Melee CIA with Slippi.bat" adds --slippi: the same two games, plus
+Slippi's menu files made from the disc and, if the user agrees, their Slippi
+account from this PC. Without those files the games hide Online Play.
 """
 import argparse
 import ctypes
@@ -45,6 +49,11 @@ WHEELS = [
 ]
 DISC_BYTES = 1459978240  # a full GameCube disc image
 ENGINE_FILES = 1010      # compiled engine files, for the progress display
+# Slippi's online character-select art (project-slippi/dolphin, GPL-2.0+),
+# pinned like every other download. The builder zip never ships it.
+SLPCSS = ('https://raw.githubusercontent.com/project-slippi/dolphin/41a7a3a110ed52999486ae1901c8fbb9a63d4f13/'
+          'Data/Sys/GameFiles/GALE01/slpCSS.dat',
+          '3b1a3f254b37cf5ce4f56b38d237d9809d0b11e72d05320f0e56fa3abd7a1692')
 # Tool outputs and caches in the builder's folder; never copied as source.
 NOT_SOURCE = {'.toolchain', 'build', 'dist', 'assets', 'upstream', 'references', '__pycache__'}
 
@@ -239,12 +248,13 @@ def check_iso(iso):
 
 # --- steps ----------------------------------------------------------------------------
 class Build:
-    def __init__(self, work, iso):
+    def __init__(self, work, iso, slippi=False):
         self.work = work
         self.iso = iso
         self.src = work/'source'
         self.python = Path(sys.executable)
         self.git = work/'git'
+        self.slippi = slippi
         self.out = work/'Melee for 3DS'
         self.progress_file = work/'progress.json'
         self.version = (HERE/'BUILDER_VERSION').read_text().strip() if (HERE/'BUILDER_VERSION').exists() else 'dev'
@@ -274,20 +284,41 @@ class Build:
     def source(self):
         """Copy the builder's source into the work folder (short, ASCII path)."""
         marker = self.src/'BUILDER_VERSION'
-        if self.src.resolve() == HERE.resolve():
+        src, here = self.src.resolve(), HERE.resolve()
+        if src == here:
             return
-        current = marker.read_text().strip() if marker.exists() else None
-        if current == self.version and (self.src/'tools/build_game.py').exists():
+        if src in here.parents or here in src.parents:
+            raise Stop(f'The builder and its work folder are inside one another:\n{here}\n{src}\n'
+                       'Move the extracted builder somewhere else, such as your Desktop, and start it there.')
+        current = marker.read_text(errors='replace').strip() if marker.exists() else None
+        built = (self.src/'tools/build_game.py').exists()
+        if current == self.version != 'dev' and built:
             return
-        if current is not None and current != self.version:
-            # A different builder version: rebuild, but keep downloads and
-            # the extracted disc (both verified again by the tools).
+        if current is None and not built and self.src.is_dir() and any(self.src.iterdir()):
+            raise Stop(f'This folder has files in it that the builder did not make:\n{self.src}\n'
+                       'Nothing was changed. Move or rename that folder, then run the builder again.')
+        # The real version goes in last: a copy that stops halfway is made again.
+        self.src.mkdir(parents=True, exist_ok=True)
+        if marker.exists():
+            os.chmod(marker, 0o600)  # it may have been copied read-only
+        marker.write_text('copying\n')
+        if current != self.version:
+            # A different builder version, or the folder was deleted: rebuild, but
+            # keep downloads and the extracted disc (the tools verify both again).
+            self.progress_file.unlink(missing_ok=True)
             for name in ('build', 'dist'):
                 shutil.rmtree(self.src/name, ignore_errors=True)
             self.done.clear()
+        # A file the new version no longer has must not be built. Only what the
+        # builder brings is replaced: anything else here is the user's own.
+        skip = NOT_SOURCE | {marker.name}
+        for entry in HERE.iterdir():
+            if entry.name not in skip:
+                remove_entry(self.src/entry.name)
         top = str(HERE)
         shutil.copytree(HERE, self.src, dirs_exist_ok=True,
-                        ignore=lambda d, names: [n for n in names if n in NOT_SOURCE and (d == top or n == '__pycache__')])
+                        ignore=lambda d, names: [n for n in names if n in skip and (d == top or n == '__pycache__')])
+        marker.write_text(self.version + '\n')
 
     # 2
     def prerequisites(self):
@@ -295,6 +326,8 @@ class Build:
             archive = download(MINGIT[0], self.work/'downloads/MinGit.zip', MINGIT[1])
             shutil.rmtree(self.git, ignore_errors=True)
             unzip(archive, self.git)
+        if self.slippi:
+            download(SLPCSS[0], self.work/'downloads/slpCSS.dat', SLPCSS[1])
         site = Path(sys.prefix)/'Lib/site-packages'
         for url, sha256, module in WHEELS:
             if not (site/module).exists():
@@ -310,7 +343,8 @@ class Build:
                 break
             # A pinned source checkout from an interrupted run: fetch it again.
             text = '\n'.join(last_log_lines(40))
-            broken = [p for p in ('upstream/melee', 'references/citro3d', 'references/3dstools', 'references/picasso')
+            broken = [p for p in ('upstream/melee', 'references/citro3d', 'references/cfl-mii', 'references/3dstools',
+                                  'references/picasso')
                       if str(Path(p)) in text or p in text]
             dropped = hint_for(text) is not None and 'connection dropped' in hint_for(text)
             if attempt == 2 or not (broken or dropped):
@@ -366,6 +400,12 @@ class Build:
     # 7
     def package(self):
         self.tool('tools/package_native.py', '--link', fail='Collecting the game files failed.')
+        if self.slippi:
+            # Slippi's patched menus (Online Play, Direct, the stage select)
+            # from this disc's own files, and its CSS art.
+            self.tool('tools/slippi/slippi_files.py', 'assets/GALE01/files', 'dist/native-alpha/3ds/melee/slippi/files',
+                      '--slpcss', self.work/'downloads/slpCSS.dat',
+                      fail='Making the Slippi menu files from your disc failed.')
         for profile in ('unlocked', 'fresh'):
             self.tool('tools/package_cia.py', '--generated-banner', '--profile', profile,
                       fail='Making the CIA file failed.')
@@ -377,14 +417,53 @@ class Build:
         remove_tree(sd)
         melee = dist/'native-alpha/3ds/melee'
         for path in sorted(melee.rglob('*')):
-            if path.is_file() and (path.suffix == '.3dsx' or 'files' in path.relative_to(melee).parts[:1]):
+            parts = path.relative_to(melee).parts
+            # An earlier run with Slippi may have left its menu files in dist.
+            wanted = 'files' in parts[:1] or (self.slippi and parts[:2] == ('slippi', 'files'))
+            if path.is_file() and (wanted or path.suffix == '.3dsx'):
                 link_or_copy(path, sd/'3ds/melee'/path.relative_to(melee))
         for name in ('melee-3ds.cia', 'melee-3ds-fresh.cia'):
             link_or_copy(dist/'home-menu'/name, sd/'cias'/name)
-        for name in ('THIRD_PARTY_NOTICES.md', 'CITRO3D-LICENSE.txt', 'DOLPHIN-LICENSE.txt'):
+        for name in ('THIRD_PARTY_NOTICES.md', 'CITRO3D-LICENSE.txt', 'DOLPHIN-LICENSE.txt', 'ENET-LICENSE.txt'):
             if (dist/'native-alpha'/name).exists():
                 link_or_copy(dist/'native-alpha'/name, self.out/'Licenses'/name)
-        (self.out/'What to do next.txt').write_text(NEXT_STEPS.format(work=self.work), encoding='utf-8')
+        next_steps = NEXT_STEPS_SLIPPI if self.slippi else NEXT_STEPS
+        (self.out/'What to do next.txt').write_text(next_steps.format(work=self.work), encoding='utf-8')
+        guide = self.out/'Slippi guide.txt'
+        guide.unlink(missing_ok=True)
+        if self.slippi:
+            shutil.copyfile(self.src/'docs/slippi/SLIPPI_BETA.md', guide)
+
+    # 7 (with Slippi)
+    def account(self):
+        """Offer the Slippi account from this PC's Slippi Launcher. Its login key
+        stays in the SD folder; it is never printed or written to the log."""
+        dest = self.out/'Copy to SD card/3ds/melee/slippi/user.json'
+        appdata = os.environ.get('APPDATA')
+        source = Path(appdata)/'Slippi Launcher/netplay/User/Slippi/user.json' if appdata else None
+        try:
+            user = json.loads(source.read_text(encoding='utf-8')) if source and source.is_file() else None
+        except (OSError, ValueError):
+            user = None
+        if not user or not user.get('playKey') or not user.get('connectCode'):
+            say('   No Slippi Launcher login was found on this PC. Before playing online, copy your')
+            say('   user.json to SD:/3ds/melee/slippi/ (see "What to do next.txt").')
+            return
+        name = str(user.get('displayName') or '').encode('ascii', 'replace').decode()
+        code = str(user.get('connectCode')).encode('ascii', 'replace').decode()
+        say(f'   Found the Slippi account on this PC: {name} ({code}).')
+        say('   The 3DS plays online as this account. Its login key is copied to the SD card only.')
+        try:
+            answer = input('   Put this account on the SD card? Type Y and press Enter (Enter alone skips): ')
+        except EOFError:
+            answer = ''
+        if answer.strip().lower() not in ('y', 'yes'):
+            say('   Skipped. Copy user.json yourself before playing online (see "What to do next.txt").')
+            return
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, dest)
+        log('Slippi account copied to the SD folder')
+        say('   Added. Keep the "Copy to SD card" folder private: user.json is your Slippi login.')
 
 
 def remove_tree(path):
@@ -393,6 +472,18 @@ def remove_tree(path):
         func(target)
     if path.exists():
         shutil.rmtree(path, onexc=writable)
+
+
+def remove_entry(path):
+    if path.is_symlink():
+        path.unlink()  # never what it points to
+    elif path.is_junction():
+        path.rmdir()
+    elif path.is_dir():
+        remove_tree(path)
+    elif path.exists():
+        os.chmod(path, 0o600)
+        path.unlink()
 
 
 def link_or_copy(source, dest):
@@ -433,6 +524,49 @@ Problems? The full log is {work}\\build-log.txt. Please attach it when
 asking for help at https://github.com/2gifts/melee-3ds/issues
 """
 
+NEXT_STEPS_SLIPPI = """Melee for New 3DS, with Slippi - your build is ready
+====================================================
+
+Slippi online play is a BETA. It plays Direct (connect code) matches against
+a friend on Slippi Dolphin (PC). Read "Slippi guide.txt" for how it works
+and how it differs from Slippi on a PC.
+
+1. Put your 3DS's SD card in this computer.
+
+2. Open the "Copy to SD card" folder. Select everything inside it (the "3ds"
+   and "cias" folders) and copy it to the SD card. If Windows asks about
+   files that already exist, choose "Replace the files in the destination".
+
+3. Your Slippi account. If the builder did not add it, copy user.json from
+   %APPDATA%\\Slippi Launcher\\netplay\\User\\Slippi\\user.json
+   on the PC where you log in to Slippi Launcher, to SD:/3ds/melee/slippi/
+   user.json is your Slippi login: do not share it or post it anywhere.
+
+4. Safely eject the SD card and put it back in your 3DS.
+
+5. On the 3DS, open FBI, then choose: SD > cias. Install:
+     melee-3ds.cia        Super Smash Bros. Melee (everything unlocked)
+     melee-3ds-fresh.cia  Melee: Fresh Save (unlock things by playing)
+   You can install one or both. They keep separate saves, and both can play
+   online.
+
+6. Start it, then choose 1-P Mode > Online Play > Direct. Pick your fighter, press
+   START, type your friend's connect code and confirm. Your friend chooses
+   Direct in Slippi Launcher and types your code.
+
+Keep the 3ds/melee/files and 3ds/melee/slippi folders on the SD card: the
+game reads its files from there. Homebrew Launcher users can also start
+melee.3dsx.
+
+Did you use the separate Slippi beta app (green icon)? These two replace it.
+"Slippi guide.txt" says how to keep its save.
+
+Problems online? Right after the problem, copy SD:/3ds/melee/game.log and
+your friend's replay (.slp) from the PC, and report it at
+https://github.com/2gifts/melee-3ds/issues (choose "Slippi beta problem").
+The build log is {work}\\build-log.txt.
+"""
+
 
 # --- the SD card ------------------------------------------------------------------------
 def sd_cards(exclude):
@@ -468,6 +602,20 @@ def copy_to_sd(sd_folder, card, src):
         for line in report.getvalue().splitlines():
             say('   Older game files on the card: ' + line)
     items = [p for p in sd_folder.rglob('*') if p.is_file()]
+    # Never replace a Slippi login already on the card with another account.
+    account = Path('3ds/melee/slippi/user.json')
+    if (sd_folder/account).is_file() and (card/account).is_file():
+        def code(path):
+            try:
+                return json.loads(path.read_text(encoding='utf-8')).get('connectCode')
+            except (OSError, ValueError, AttributeError):
+                return None
+        theirs = code(card/account)
+        if theirs and theirs != code(sd_folder/account):
+            items.remove(sd_folder/account)
+            shown_code = str(theirs).encode('ascii', 'replace').decode()
+            say(f'   The SD card already has a different Slippi account ({shown_code}); it was kept.')
+            say('   To use the other account, copy user.json to SD:/3ds/melee/slippi/ yourself.')
     total = sum(p.stat().st_size for p in items)
 
     def needed(path):
@@ -565,6 +713,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--work', type=Path, required=True)
     ap.add_argument('--iso', type=Path)
+    ap.add_argument('--slippi', action='store_true', help="Add Slippi's menu files, which turn on Online Play")
     ap.add_argument('--no-sd', action='store_true', help='Do not offer to copy to an SD card')
     ap.add_argument('--no-open', action='store_true', help='Do not open the result folder')
     args = ap.parse_args()
@@ -579,9 +728,12 @@ def main():
     try:
         lock = single_instance(work)  # noqa: F841 - held until the process exits
         check_clock()
-        build = Build(work, args.iso)
+        build = Build(work, args.iso, args.slippi)
         extracted = (build.src/'assets/GALE01/manifest.json').exists()
-        say('Step 1 of 7: Checking your disc image')
+        steps = 8 if build.slippi else 7
+        if build.slippi:
+            say('With Slippi: adds the files for online play (1-P Mode > Online Play).')
+        say(f'Step 1 of {steps}: Checking your disc image')
         if not extracted:
             if not build.iso:
                 say('   Choose your Melee disc image in the window that opens...')
@@ -597,19 +749,22 @@ def main():
         else:
             say('   Your disc was already read in an earlier run.')
         build.source()
-        say('Step 2 of 7: Downloading build tools (about 500 MB the first time)')
+        say(f'Step 2 of {steps}: Downloading build tools (about 500 MB the first time)')
         build.prerequisites()
         build.tools()
-        say('Step 3 of 7: Reading the game files from your disc (a few minutes)')
+        say(f'Step 3 of {steps}: Reading the game files from your disc (a few minutes)')
         build.extract()
         build.fonts()
-        say('Step 4 of 7: Compiling the game (a few minutes; up to 20 on slower PCs)')
+        say(f'Step 4 of {steps}: Compiling the game (a few minutes; up to 20 on slower PCs)')
         build.compile()
-        say('Step 5 of 7: Making the HOME Menu icons and CIA files')
+        say(f'Step 5 of {steps}: Making the HOME Menu icons and CIA files')
         build.package()
-        say('Step 6 of 7: Collecting everything for your SD card')
+        say(f'Step 6 of {steps}: Collecting everything for your SD card')
         build.collect()
-        say('Step 7 of 7: SD card')
+        if build.slippi:
+            say(f'Step 7 of {steps}: Your Slippi account')
+            build.account()
+        say(f'Step {steps} of {steps}: SD card')
         if args.no_sd:
             say('   Skipped.')
         else:

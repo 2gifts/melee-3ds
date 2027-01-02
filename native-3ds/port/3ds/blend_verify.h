@@ -11,7 +11,7 @@ static unsigned blend_reference_factor(unsigned factor,unsigned opposite,unsigne
     case 4:return sa;case 5:return 255-sa;case 6:return da;default:return 255-da;}
 }
 static void verify_blending(void){
-    C3D_RenderTarget*test=C3D_RenderTargetCreate(256,256,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=-1});
+    C3D_RenderTarget*test=fixture_target(256,256,(C3D_DEPTHTYPE){.__i=-1});
     u8*readback=linearAlloc(256*256*4);u8*copy=malloc(256*256*4);
     if(!test||!readback||!copy)mp_native_panic("Blend verification allocation failed");
     const unsigned source[4]={173,97,43,181},destination[4]={79,131,211,113};

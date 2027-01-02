@@ -1,5 +1,5 @@
 """Keep early submission active while existing resource-fence tests run."""
-import argparse,hashlib,json,sys
+import argparse,hashlib,json,sys,time
 from pathlib import Path
 from gameplay_test import ROOT,TEST_ELF
 from profile_switch import set_word
@@ -21,6 +21,8 @@ def main():
         if args.stream:set_word('gpu_stream_queue_disable',0)
         if args.async_presentation:set_word('gpu_async_present_disable',0)
         set_word('stereo_reuse_disable',1);set_word('mp_test_stereo_slider',1000)
+        deadline=time.monotonic()+30      # the fixtures want the same 3D state from start to end
+        while not read(('stereo_active',))['stereo_active'] and time.monotonic()<deadline:time.sleep(.2)
         set_word('gpu_early_queue_bytes',256);set_word('gpu_early_queue_disable',0)
         for module in (pressure,pressure.point_gpu_test,pressure.cull_gpu_test,pressure.blend_gpu_test,
                        pressure.efb_copy_test,pressure.raster_state_gpu_test):module.ROOT=out

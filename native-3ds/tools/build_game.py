@@ -15,6 +15,7 @@ def main():
     ap.add_argument('--release',action='store_true',help='Build a separate homebrew package with physical controls')
     ap.add_argument('--profile',choices=('unlocked','fresh'),default='unlocked',help='Save profile: everything unlocked (melee.3dsx) or a fresh save earned by play (melee-fresh.3dsx); each keeps its own saves')
     ap.add_argument('--skip-engine',action='store_true')
+    ap.add_argument('--no-door-names',action='store_true',help='Group play: no console names under the character select doors (default: shown; the bottom screen shows them either way)')
     ap.add_argument('--sanitize',action='store_true',help='Stop with a source location on original-engine null accesses')
     ap.add_argument('--boot',action='store_true',help='Enter Melee original main and scene loop')
     ap.add_argument('--output',type=Path,help='Alternate 3DSX destination, preserving an existing hardware test package')
@@ -32,6 +33,7 @@ def main():
     ap.add_argument('--feasibility',action='store_true',help='Isolated callback/graphics measurement build; never a release')
     ap.add_argument('--feasibility-console',action='store_true',help='Separate physical-controls measurement build with sparse automatic logs; no rendering omissions')
     ap.add_argument('--render-rework',action='store_true',help='Isolated renderer equivalence/performance controls')
+    ap.add_argument('--fpscr-ieee',action='store_true',help='Slippi determinism experiment: run the engine with IEEE subnormals and NaN propagation (FZ=0, DN=0); emulator only, see port/include/mp_fpscr.h')
     args=ap.parse_args()
     if args.render_rework and not (args.smoke and args.build_dir and args.engine_build_dir and args.render_worker):ap.error('--render-rework requires isolated smoke directories and --render-worker')
     if args.feasibility_console:
@@ -60,17 +62,17 @@ def main():
     engine_out=args.engine_build_dir or ROOT/'build/engine-be8'
     if not engine_out.is_absolute():engine_out=ROOT/engine_out
     library=engine_out/'libmelee-be8.a'
-    if not args.skip_engine: library=compile_engine(sanitize=args.sanitize,output_directory=engine_out,clamped_shade=args.clamped_shade,lto=args.engine_lto,lto_scope=args.engine_lto_scope,material_program=args.material_program,feasibility=args.feasibility,feasibility_console=args.feasibility_console,render_rework=args.render_rework)
+    if not args.skip_engine: library=compile_engine(sanitize=args.sanitize,output_directory=engine_out,clamped_shade=args.clamped_shade,lto=args.engine_lto,lto_scope=args.engine_lto_scope,material_program=args.material_program,feasibility=args.feasibility,feasibility_console=args.feasibility_console,render_rework=args.render_rework,fpscr_ieee=args.fpscr_ieee)
     out=args.build_dir or ROOT/('build/game-release' if args.release else 'build/game')
     # Native objects differ only by the profile define; keep them apart.
-    if args.profile=='fresh':out=Path(str(out)+'-fresh')
+    if args.profile!='unlocked':out=Path(str(out)+'-'+args.profile)
     if not out.is_absolute():out=ROOT/out
     out.mkdir(parents=True,exist_ok=True)
     cc=local_clang();bin=Path(cc).parent
     sdk=ROOT/'.toolchain/devkitpro';arm=sdk/'devkitARM'
     arch=['--no-default-config','--target=arm-none-eabi','-mcpu=mpcore',
           '-mfpu=vfp','-mfloat-abi=hard','-mtp=soft']
-    includes=[*prepare(),'-I'+str(sdk/'libctru/include'),'-isystem',str(arm/'arm-none-eabi/include')]
+    includes=[*prepare(),'-I'+str(sdk/'libctru/include'),'-isystem',str(arm/'arm-none-eabi/include'),'-I'+str(ROOT/'port/3ds/slippi'),'-I'+str(ROOT/'port/3ds/slippi/enet/include'),'-I'+str(ROOT/'port/3ds/localwireless'),'-I'+str(ROOT/'port/3ds/group'),'-I'+str(ROOT/'references/cfl-mii/include')]
     shader=out/'vertex.shbin'
     shader_dir=args.shader_dir or ROOT/'port/3ds'
     if not shader_dir.is_absolute():shader_dir=ROOT/shader_dir
@@ -129,19 +131,40 @@ def main():
     extra=[]
     extra.append(ROOT/'port/3ds/pause_shot.c') # pause pictures
     if args.feasibility_console:includes+=['-DMP_FEASIBILITY_AUTO']
+    if args.fpscr_ieee:
+        if not (args.smoke and args.build_dir and args.engine_build_dir):ap.error('--fpscr-ieee requires isolated smoke directories')
+        includes+=['-DMP_ENGINE_FPSCR=MP_FPSCR_IEEE_RN']
     if args.render_worker:
         includes+=['-DMP_RENDER_WORKER']
         extra.append(ROOT/'port/3ds/render_worker.c')
     if args.clamped_shade:includes+=['-DMP_CLAMPED_SHADE_TEST']
+    if args.no_door_names:includes+=['-DMP_GROUP_NO_DOOR_NAMES']
     if args.render_rework:includes+=['-DMP_RENDER_REWORK_TEST']
     if args.async_presentation or args.release:
         from async_renderqueue import generate
         extra.append(generate(out))
         includes+=['-I'+str(ROOT/'port/3ds'),'-DMP_ASYNC_PRESENTATION']
-    for src in (ROOT/'port/3ds/game.c',ROOT/'port/3ds/bottom.c',ROOT/'port/3ds/bottom_draw.c',ROOT/'port/3ds/renderer.c',ROOT/'port/3ds/early_queue.c',ROOT/'port/3ds/gx_thread.c',ROOT/'port/3ds/linear_lock.c',ROOT/'port/3ds/gpu_busy.c',ROOT/'port/3ds/citro3d_fix.c',ROOT/'port/3ds/uniform_dispatch.c',ROOT/'port/3ds/services.c',ROOT/'port/3ds/cpu_speed.c',ROOT/'port/3ds/file_io.c',ROOT/'port/3ds/audio.c',ROOT/'port/3ds/sound_test.c',ROOT/'port/3ds/command_cache.c',ROOT/'port/3ds/log_io.c',ROOT/'port/3ds/jpeg_still.c',ROOT/'port/3ds/card_storage.c',ROOT/'port/3ds/settings.c',ROOT/'port/3ds/controls.c',ROOT/'port/3ds/game_bridge.S',shader_c,*([ROOT/'tests/stereo_bounds_reference.c'] if args.smoke else []),*extra):
+    for src in (ROOT/'port/3ds/game.c',ROOT/'port/3ds/bottom.c',ROOT/'port/3ds/bottom_draw.c',ROOT/'port/3ds/renderer.c',ROOT/'port/3ds/early_queue.c',ROOT/'port/3ds/gx_thread.c',ROOT/'port/3ds/linear_lock.c',ROOT/'port/3ds/gpu_busy.c',ROOT/'port/3ds/citro3d_fix.c',ROOT/'port/3ds/uniform_dispatch.c',ROOT/'port/3ds/services.c',ROOT/'port/3ds/cpu_speed.c',ROOT/'port/3ds/file_io.c',ROOT/'port/3ds/audio.c',ROOT/'port/3ds/sound_test.c',ROOT/'port/3ds/lid.c',ROOT/'port/3ds/command_cache.c',ROOT/'port/3ds/log_io.c',ROOT/'port/3ds/jpeg_still.c',ROOT/'port/3ds/card_storage.c',ROOT/'port/3ds/settings.c',ROOT/'port/3ds/controls.c',ROOT/'port/3ds/name_text.c',ROOT/'port/3ds/mii_icon.c',*sorted((ROOT/'port/3ds/slippi').glob('*.c')),*sorted((ROOT/'port/3ds/localwireless').glob('*.c')),*sorted((ROOT/'port/3ds/group').glob('*.c')),ROOT/'port/3ds/net_select.c',ROOT/'port/3ds/game_bridge.S',shader_c,*([ROOT/'tests/stereo_bounds_reference.c'] if args.smoke else []),*extra):
         obj=out/(src.stem+'.o')
         run([cc,*arch,*common_flags(),'-fshort-enums','-D__3DS__',
-             *(['-DMP_SMOKE_TEST'] if args.smoke else []),*(['-DMP_AFFINE_IDENTITY_SHADER'] if args.identity_affine else []),*(['-DMP_UNLIT_AFFINE_SHADER'] if args.unlit_affine else []),*(['-DMP_BANNER_CAPTURE'] if args.banner_capture else []),*(['-DMP_AUDIO_HLE_TEST'] if args.audio_hle else []),*(['-DMP_BOOTMODE'] if args.boot else []),*(['-DMP_PROFILE_FRESH'] if args.profile=='fresh' else []),*includes,*(['-I'+str(sdk/'portlibs/3ds/include')] if src.name=='jpeg_still.c' else []),'-c',src,'-o',obj])
+             *(['-DMP_SMOKE_TEST'] if args.smoke else ['-DLW_NO_UDP']),*(['-DMP_AFFINE_IDENTITY_SHADER'] if args.identity_affine else []),*(['-DMP_UNLIT_AFFINE_SHADER'] if args.unlit_affine else []),*(['-DMP_BANNER_CAPTURE'] if args.banner_capture else []),*(['-DMP_AUDIO_HLE_TEST'] if args.audio_hle else []),*(['-DMP_BOOTMODE'] if args.boot else []),*(['-DMP_PROFILE_FRESH'] if args.profile=='fresh' else []),*includes,*(['-I'+str(sdk/'portlibs/3ds/include')] if src.name in ('jpeg_still.c','slippi_stream.c') else []),'-c',src,'-o',obj])
+        objects.append(obj)
+    # cfl-mii (references/cfl-mii, fetched by tools/bootstrap.py): the Group list's Mii heads (mii_icon.c). Its vertex
+    # shader goes in as a header it includes (vshader_shbin.h).
+    cfl=ROOT/'references/cfl-mii'
+    if not (cfl/'source/cfl_mii.c').is_file():raise SystemExit('cfl-mii is missing: run python tools/bootstrap.py')
+    cfl_out=out/'cfl';cfl_out.mkdir(exist_ok=True)
+    run([ROOT/'.toolchain/bin'/('picasso'+EXE),'-o',cfl_out/'vshader.shbin',cfl/'source/vshader.v.pica'])
+    blob=(cfl_out/'vshader.shbin').read_bytes()
+    (cfl_out/'vshader_shbin.h').write_text('static const unsigned char vshader_shbin[] __attribute__((aligned(4)))={'+','.join(str(b) for b in blob)+'};\nstatic const unsigned int vshader_shbin_size='+str(len(blob))+';\n')
+    obj=out/'cfl_mii.o'
+    run([cc,*arch,*common_flags(),'-w','-fshort-enums','-D__3DS__',*includes,'-I'+str(cfl_out),'-include',str(ROOT/'port/3ds/mii_cfl_compat.h'),'-c',cfl/'source/cfl_mii.c','-o',obj])
+    objects.append(obj)
+    # Slippi experiment: vendored ENet (port/3ds/slippi/enet, MIT); prefixed
+    # object names keep its host.c/list.c/... apart from port sources.
+    for src in sorted((ROOT/'port/3ds/slippi/enet').glob('*.c')):
+        obj=out/('enet_'+src.stem+'.o')
+        run([cc,*arch,*common_flags(),'-w','-fshort-enums','-D__3DS__',*includes,'-c',src,'-o',obj])
         objects.append(obj)
     libs=arm/'arm-none-eabi/lib/armv6k/fpu'
     gcc=sorted((arm/'lib/gcc/arm-none-eabi').iterdir())[-1]/'armv6k/fpu'
@@ -159,7 +182,7 @@ def main():
              '--error-limit=0','-Map='+str(out/'melee.map'),
              libs/'3dsx_crt0.o',gcc/'crti.o',gcc/'crtbegin.o',*objects,
              '-L'+str(sdk/'libctru/lib'),'-L'+str(sdk/'portlibs/3ds/lib'),'-L'+str(libs),'-L'+str(gcc),
-             '--start-group',library,'-lturbojpeg','-lcitro2d','-lcitro3d','-lctru','-lm','-lc','-lsysbase','-lgcc',
+             '--start-group',library,'-lturbojpeg','-lmbedtls','-lmbedx509','-lmbedcrypto','-lcitro2d','-lcitro3d','-lctru','-lm','-lc','-lsysbase','-lgcc',
              '--end-group',gcc/'crtend.o',gcc/'crtn.o','-o',linked]
     run(command)
     from be8_image import prepare as prepare_image

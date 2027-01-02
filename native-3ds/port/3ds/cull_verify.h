@@ -4,7 +4,7 @@
  * Each quadrant covers a GX mode; columns alternate winding. */
 static volatile unsigned cull_verify;
 static void verify_culling(void){
-    C3D_RenderTarget*test=C3D_RenderTargetCreate(256,256,GPU_RB_RGBA8,(C3D_DEPTHTYPE){.__i=-1});
+    C3D_RenderTarget*test=fixture_target(256,256,(C3D_DEPTHTYPE){.__i=-1});
     u8*readback=linearAlloc(256*256*4);u8*copy=malloc(256*256*4);
     if(!test||!readback||!copy)mp_native_panic("Cull verification allocation failed");
     for(unsigned reference=0;reference<2;++reference){

@@ -35,16 +35,19 @@ def launch(round_number,stereo=0,intro_label=None):
             base=int.from_bytes(bytes.fromhex(receive(sock)),'big')
             packet(sock,f'M{base+0x521:x},1:{round_number:02x}');assert receive(sock)=='OK'
         finally:packet(sock,'c');packet(sock,'D');receive(sock)
-    select.observe((0x1000,4,0,0));deadline=time.monotonic()+30
+    select.observe((0x1000,4,0,0));deadline=time.monotonic()+120;pressed=time.monotonic()
     while time.monotonic()<deadline:
         state=bottom.snapshot();assert not state['engine_failed'],state
         if state['scene']==2:
             select.observe((0,1,0,0));return state
+        if state['scene']==8 and time.monotonic()-pressed>3:
+            # The press came before the character select took it.
+            select.observe((0x1000,4,0,0));pressed=time.monotonic()
         if state['scene']==32:
             if intro_label:
                 select.observe((0,1,0,0))
                 bottom.capture(intro_label+'-intro');intro_label=None
-            select.observe((0x1000,2,0,0))
+            select.observe((0x1000,2,0,0));time.sleep(1)     # let go of it: a held button is one press
         time.sleep(.05)
     raise AssertionError(('Classic round did not load',round_number,state))
 

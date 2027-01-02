@@ -70,10 +70,37 @@ volatile unsigned mp_test_stall;
 volatile unsigned mp_test_suspend,mp_test_suspends; /* HOME Menu suspend stand-in (1 with drain, 2 without) */
 #endif
 unsigned mp_native_frame_number(void){return engine_frames;}
+/* Slippi experiment: called while the engine waits for the opponent
+ * (matchmaking, the next game, or a late remote pad), when no frame is drawn.
+ * Keeps HOME (refused while online, lid.c), the power button and SELECT (quit) working, as frame_main does. */
+void mp_native_log(const char*);
+extern void group_system_frame(void);   /* group play: HOME and sleep off during a wireless session (group_menu.h) */
+void mp_native_slippi_wait_poll(void){
+    hidScanInput();
+    unsigned held=hidKeysHeld();
+    if(!aptMainLoop()||((hidKeysDown()&KEY_SELECT)&&!(held&(KEY_ZL|KEY_ZR)))){
+        extern void mp_game_card_flush(void);mp_game_card_flush();
+        mp_native_log("Slippi: quit while waiting for the opponent\n");
+        exit_requested=1;longjmp(failure_return,1);}
+    group_system_frame();
+}
 void mp_native_log(const char*);
 #include "frame_rate.h"
+#include "../include/gx_sleeper.h"
 static void flush_log(void);
 void mp_native_panic(const char*) __attribute__((noreturn));
+/* tests: the bottom screen as displayed (its framebuffer, which also holds anything printed to the libctru console
+ * there; mp_test_capture saves the compositor's own buffer), once a frame for mp_test_burst frames, to
+ * sdmc:/3ds/melee/burst/NNNN.rgb565 (the test makes the folder) */
+volatile unsigned mp_test_burst;
+static void burst_frame(void){
+    static u8*copy;static unsigned seq;if(!copy)copy=malloc(320*240*2);if(!copy)return;
+    u16 w,h;u8*fb=gfxGetFramebuffer(GFX_BOTTOM,GFX_LEFT,&w,&h);unsigned size=w*h*2;if(size>320*240*2)return;
+    GSPGPU_InvalidateDataCache(fb,size);
+    for(unsigned i=0;i<size;++i)copy[i]=((volatile u8*)fb)[i];
+    char path[64];snprintf(path,sizeof(path),"sdmc:/3ds/melee/burst/%04u.rgb565",seq++);
+    FILE*f=fopen(path,"wb");if(f){fwrite(copy,1,size,f);fclose(f);}
+}
 static void capture_frame(void){
     static u8*copy;if(!copy)copy=malloc(400*240*3);if(!copy)return;
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
@@ -160,7 +187,7 @@ void mp_native_frame_render(void)
             u64 worker_wait=0,worker_busy=0;
 #endif
             static u64 wall0,idle0,fifo0,empty0,worker_wait0,worker_busy0,gpu0;
-            u64 wall=svcGetSystemTick(),idle=mp_native_idle_ticks,fifo=mp_gx_sleep_ticks[0],empty=mp_gx_sleep_ticks[1],gpu=mp_gpu_busy_ticks;
+            u64 wall=svcGetSystemTick(),idle=mp_native_idle_ticks,fifo=mp_gx_sleep_ticks[MP_GX_ENGINE],empty=mp_gx_sleep_ticks[MP_GX_TRANSLATOR],gpu=mp_gpu_busy_ticks;
             if(wall0){
                 double scale=1000.0/SYSCLOCK_ARM11/60,span=(wall-wall0)*scale;
                 /* renderer=0 when it runs inline in the translator. */
@@ -173,12 +200,26 @@ void mp_native_frame_render(void)
             wall0=wall;idle0=idle;fifo0=fifo;empty0=empty;worker_wait0=worker_wait;worker_busy0=worker_busy;gpu0=gpu;
         }
     }
+    {   /* This frame's share of the work (frame_work.h). On the engine thread
+         * (no translator) the engine's own time already has it. */
+        extern u64 mp_gx_sleep_ticks[2];extern u32 mp_gpu_frames_us;
+        const unsigned us=SYSCLOCK_ARM11/1000000;
+        u64 waits=mp_gx_sleep_ticks[MP_GX_TRANSLATOR],gpu_waits=mp_gpu_total_wait_ticks;
+#ifdef MP_RENDER_WORKER
+        extern u64 mp_render_worker_wait_ticks;
+        /* If the worker runs, it is the one to wait for the GPU. */
+        if(mp_render_worker_wait_ticks)gpu_waits=mp_render_worker_wait_ticks;
+#endif
+        waits+=gpu_waits;
+        frame_work_rendered(&rate_work,mp_gx_translator_active?(u32)((svcGetSystemTick()-waits)/us):0,mp_gpu_frames_us,mp_gx_translator_active?(u32)(gpu_waits/us):0);
+    }
 #ifdef MP_RENDER_WORKER
     mp_render_worker_report(render_frames);
 #endif
 #ifdef MP_SMOKE_TEST
     /* The renderer is idle here: End has acknowledged every queued job. */
     if(mp_test_capture){capture_frame();mp_test_capture=0;}
+    if(mp_test_burst){burst_frame();--mp_test_burst;}
 #endif
     {extern void mp_native_shot_frame_end(void);mp_native_shot_frame_end();} /* pause pictures (pause_shot.c) */
     previous_tick=mp_native_ticks();mp_renderer_begin();
@@ -229,10 +270,12 @@ void mp_native_frame_main(void)
     hidScanInput();
     unsigned held=hidKeysHeld();mp_native_display_keys(held);
     {extern void mp_native_sound_test_poll(void);mp_native_sound_test_poll();}
+    {extern void slippi_ui_lid_poll(void);slippi_ui_lid_poll();}
     if(!aptMainLoop()||((hidKeysDown()&KEY_SELECT)&&!(held&(KEY_ZL|KEY_ZR)))){
         /* A save written in the last 0.3 s is still in memory (card.c). */
         extern void mp_game_card_flush(void);mp_game_card_flush();
         exit_requested=1;longjmp(failure_return,1);}
+    group_system_frame();
     mp_native_cpu_poll();
     if(display_toggle_pending){mp_native_expanded^=1;display_toggle_pending=0;}
     {   /* Holding the FPS button (bottom-left) for two seconds runs the GPU
@@ -372,6 +415,15 @@ int main(void)
     }
     mp_native_log("Image layout verified; BE8 relocations prepared at build time\n");
     flush_log();
+    /* Slippi experiment: network self-test when sdmc:/3ds/melee/slippi/config.ini
+     * has selftest=1 (selftest_exit=1 quits afterwards). No config, no effect. */
+    {extern int slippi_selftest_requested(void),slippi_selftest_run(void);
+     int selftest=slippi_selftest_requested();
+     if(selftest){printf("Slippi network self-test running...\n");
+        int r=slippi_selftest_run();flush_log();
+        printf("Slippi self-test %s (sdmc:/3ds/melee/game.log)\n",r==0?"PASSED":"FAILED");
+        if(selftest==2){mp_native_log("Game application exit (self-test)\n");mp_log_close();gfxExit();return 0;}}}
+    {extern void slippi_boot_menu(void);slippi_boot_menu();}
     if(!mp_renderer_init()){mp_native_log("GPU initialization failed\n");mp_log_close();gfxExit();return 1;}
     mp_native_bottom_init();
     mp_native_cpu_init(is_new);
@@ -413,8 +465,8 @@ int main(void)
     if(!setjmp(failure_return)){if(!gx_async)mp_renderer_begin();mp_game_boot();if(!gx_async)mp_renderer_end();}
     else if(exit_requested)goto cleanup;
     else{
-        /* The error loop below does not poll Sound Test: allow sleep again. */
-        extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();
+        /* The error loop below does not poll the lid: allow sleep again. */
+        extern void mp_native_sound_test_exit(void),mp_native_lid_exit(void);mp_native_sound_test_exit();mp_native_lid_exit();
         mp_native_log("Original engine paused at reported platform error\n");
     }
 #else
@@ -454,7 +506,7 @@ cleanup:
 #endif
     {extern void mp_native_shot_exit(void);mp_native_shot_exit();} /* a picture still being saved */
     mp_native_cpu_exit();
-    {extern void mp_native_sound_test_exit(void);mp_native_sound_test_exit();}
+    {extern void mp_native_sound_test_exit(void),mp_native_lid_exit(void);mp_native_sound_test_exit();mp_native_lid_exit();}
     {extern void mp_native_audio_exit(void);mp_native_audio_exit();}
     {extern void mp_native_files_exit(void);mp_native_files_exit();}
     mp_native_log("Game application exit\n");mp_log_close();

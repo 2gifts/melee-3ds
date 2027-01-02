@@ -3,7 +3,7 @@
 Run on a development build at the main menu. No game state is injected;
 the only writes are controller input and native display test controls.
 """
-import json,time
+import argparse,json,time
 import select_test_stage as select
 import bottom_screen_test as bottom
 from profile_switch import set_word
@@ -40,11 +40,12 @@ def sweep(kind,indices,label):
     bottom.capture(label)
 
 def main():
+    ap=argparse.ArgumentParser();ap.add_argument('--rounds',type=int,default=3);rounds=ap.parse_args().rounds
     set_word('mp_test_frame_limit',0);select.observe((0,1,0,0))
     idle(0)
     # Main/1P/VS have five entries, Options six, Special Melee ten.
     # Repeated entry and exit catches scratch writes across scene transitions.
-    for round in range(3):
+    for round in range(rounds):
         enter(0,1);sweep(1,[0,1,3,4,0],f'1p-{round}')
         enter(0,6);sweep(6,[0,1,2],f'regular-{round}');back(1)
         enter(3,9);sweep(9,[0,1,2],f'stadium-{round}');back(1);back(0)
@@ -53,7 +54,7 @@ def main():
         enter(4,5);sweep(5,[0,1,2,3,4,0],f'data-{round}');back(0)
     bottom.touch(160,225,'mp_native_expanded',0);select.act(frames=5);bottom.capture('main-final-4x3')
     bottom.touch(160,225,'mp_native_expanded',1);select.act(frames=5);bottom.capture('main-final-wide')
-    (bottom.OUT/'menu-sweep.json').write_text(json.dumps({'passed':True,'rounds':3,'menus':[0,1,2,4,5,6,9,12],'special_options':10},indent=2))
-    print('Menu traversal passed: three rounds, all ten Special Melee entries, both display widths.',flush=True)
+    (bottom.OUT/'menu-sweep.json').write_text(json.dumps({'passed':True,'rounds':rounds,'menus':[0,1,2,4,5,6,9,12],'special_options':10},indent=2))
+    print('Menu traversal passed:',rounds,'rounds, all ten Special Melee entries, both display widths.',flush=True)
 
 if __name__=='__main__':main()

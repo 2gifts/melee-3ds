@@ -1,6 +1,7 @@
 #include <3ds.h>
 #include <string.h>
 #include "gx_thread.h"
+#include "../include/gx_sleeper.h"
 
 /* Native owner of the GX translator thread (engine side: gx_fifo.c). The
  * thread runs BE8 engine code through an ENGINEBRIDGE and returns to the SDK
@@ -12,7 +13,7 @@ extern void mp_native_log(const char*);
 extern void mp_native_panic(const char*) __attribute__((noreturn));
 #define GX_SPIN 16384u
 static Thread translator;
-static LightEvent events[2],go;
+static LightEvent events[MP_GX_SLEEPERS],go;
 static unsigned failed,failed_reported;
 static char failure[256];
 unsigned mp_gx_translator_core=~0u,mp_gx_translator_active;
@@ -69,15 +70,15 @@ int mp_gx_thread_create(int is_new){
 }
 void mp_gx_thread_go(void){if(translator)LightEvent_Signal(&go);}
 int mp_gx_thread_is_current(void){return translator&&threadGetCurrent()==translator;}
-u64 mp_gx_sleep_ticks[2]; /* 0: engine waiting for FIFO space, 1: translator waiting for records */
+u64 mp_gx_sleep_ticks[MP_GX_SLEEPERS];
 /* Translator thread activity for the stall report (log_io.c): 1 waiting for
  * commands, 2 GPU frame begin (wait), 3 GPU frame end, 4 draw, 5 texture
  * upload, 6 VRAM promotion copy; 0 replaying other GX commands. */
 volatile unsigned mp_translator_site;
 void mp_native_gx_sleep(unsigned who){
-    unsigned site=mp_translator_site;if(who&1)mp_translator_site=1;
+    unsigned site=mp_translator_site;if((who&1)==MP_GX_TRANSLATOR)mp_translator_site=1;
     u64 start=svcGetSystemTick();LightEvent_Wait(&events[who&1]);mp_gx_sleep_ticks[who&1]+=svcGetSystemTick()-start;
-    if(who&1)mp_translator_site=site;
+    if((who&1)==MP_GX_TRANSLATOR)mp_translator_site=site;
 }
 void mp_native_gx_wake(unsigned who){LightEvent_Signal(&events[who&1]);}
 void mp_gx_thread_stop(void){
@@ -98,6 +99,6 @@ void mp_gx_thread_panic(const char*message){
     while(n+1<sizeof(failure)&&message[n]){failure[n]=message[n];++n;}
     failure[n]=0;
     __atomic_store_n(&failed,1,__ATOMIC_RELEASE);
-    LightEvent_Signal(&events[1]);
+    LightEvent_Signal(&events[MP_GX_ENGINE]);
     threadExit(1);
 }
